@@ -13,19 +13,20 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const APP_VERSION = '0.4.0';
 const ACC_TYPES = { cash: { name: 'Cash', icon: '💵' }, card: { name: 'Card', icon: '💳' }, bank: { name: 'Bank', icon: '🏦' } };
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'ALL', 'CHF', 'PLN', 'RON', 'HUF', 'CZK', 'SEK', 'NOK', 'DKK', 'TRY', 'RSD', 'MKD', 'BGN', 'CAD', 'AUD', 'INR', 'JPY'];
 
 let state = null;
-const ui = { tab: 'home', search: '', accFilter: null, month: null, sheet: null, failed: 0, waitUntil: 0, hiddenAt: 0 };
+const ui = { tab: 'home', search: '', accFilter: null, month: null, sheet: null, failed: 0, waitUntil: 0, hiddenAt: 0, lastFocus: null, installEvt: null, counted: false };
 
 // ---------- helpers ----------
 function money(n, { sign = false } = {}) {
   const cur = state?.settings?.currency || 'EUR';
   let s;
-  if (cur === 'ALL') {
-    // Albanian lek: no decimals, written after the number.
-    s = Math.round(Math.abs(n)).toLocaleString('en-US') + ' L';
+  if (cur === 'ALL' || cur === 'HUF') {
+    // Albanian lek and Hungarian forint: no decimals, written after the number.
+    s = Math.round(Math.abs(n)).toLocaleString(cur === 'HUF' ? 'hu-HU' : 'en-US') + (cur === 'HUF' ? ' Ft' : ' L');
     if (n < 0 && Math.round(Math.abs(n))) return '−' + s;
     return sign && n > 0 ? '+' + s : s;
   }
@@ -47,7 +48,16 @@ const dayLabel = (ts) => {
 const toInputDate = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const fromInputDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
 const cat = (id) => CATEGORIES[id] || CATEGORIES.other;
-const itemById = (id) => state.items.find((i) => i.id === id);
+// Items by id, rebuilt only when the item list changes.
+const itemIdx = { arr: null, len: -1, map: new Map() };
+const itemById = (id) => {
+  if (itemIdx.arr !== state.items || itemIdx.len !== state.items.length) {
+    itemIdx.map = new Map(state.items.map((i) => [i.id, i]));
+    itemIdx.arr = state.items;
+    itemIdx.len = state.items.length;
+  }
+  return itemIdx.map.get(id);
+};
 const accById = (id) => state.accounts.find((a) => a.id === id);
 const accIcon = (a) => ACC_TYPES[a?.type]?.icon || '👛';
 const activeAccounts = () => state.accounts.filter((a) => !a.archived);
@@ -57,18 +67,60 @@ function persist() {
   if (state.settings.notify) store.putDigest(notificationDigest(state));
 }
 
+// A short buzz on phones that support it (Android). Quietly does nothing elsewhere.
+const buzz = (ms = 10) => { try { navigator.vibrate?.(ms); } catch {} };
+
+// Usage counts. Kept only inside your encrypted data on this device, never sent anywhere.
+function count(key, n = 1) {
+  if (!state) return;
+  const u = (state.usage ||= { since: Date.now() });
+  u[key] = (u[key] || 0) + n;
+}
+
+// Amounts can be little sums: "12+3.50", "3*2,40", "20-4.5".
+function evalAmount(raw) {
+  const s = String(raw ?? '').replace(/\s/g, '').replace(/,/g, '.').replace(/[×x]/gi, '*').replace(/÷/g, '/');
+  if (!s) return NaN;
+  if (!/^[\d.+\-*/]+$/.test(s)) return NaN;
+  const tokens = s.match(/\d*\.?\d+|[+\-*/]/g);
+  if (!tokens || tokens.join('') !== s) return NaN;
+  // * and / first, then + and -
+  const terms = [];
+  let op = '+', i = 0;
+  while (i < tokens.length) {
+    let v = parseFloat(tokens[i++]);
+    if (!Number.isFinite(v)) return NaN;
+    while (tokens[i] === '*' || tokens[i] === '/') {
+      const o = tokens[i++];
+      const w = parseFloat(tokens[i++]);
+      if (!Number.isFinite(w)) return NaN;
+      v = o === '*' ? v * w : v / w;
+    }
+    terms.push(op === '-' ? -v : v);
+    if (i < tokens.length) { op = tokens[i++]; if (op !== '+' && op !== '-') return NaN; }
+  }
+  const total = terms.reduce((a, b) => a + b, 0);
+  return Number.isFinite(total) ? Math.round(total * 100) / 100 : NaN;
+}
+
 // In-app confirm / input dialog (native dialogs are ugly and blocked in some places).
 function ask(message, { ok = 'OK', danger = false, input = null } = {}) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'dialog-wrap';
-    wrap.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">
-      <p>${esc(message).replace(/\n/g, '<br>')}</p>
-      ${input ? `<input id="askIn" type="password" inputmode="numeric" autocomplete="off" placeholder="${esc(input)}">` : ''}
+    wrap.innerHTML = `<div class="dialog" role="${danger ? 'alertdialog' : 'dialog'}" aria-modal="true" aria-labelledby="askMsg">
+      <p id="askMsg">${esc(message).replace(/\n/g, '<br>')}</p>
+      ${input ? `<input id="askIn" type="password" inputmode="numeric" autocomplete="off" placeholder="${esc(input)}" aria-label="${esc(input)}">` : ''}
       <div class="dialog-btns"><button id="askNo">Cancel</button><button id="askYes" class="${danger ? 'danger' : 'primary'}">${esc(ok)}</button></div>
     </div>`;
     document.body.appendChild(wrap);
-    const done = (v) => { wrap.remove(); resolve(v); };
+    const before = document.activeElement;
+    const done = (v) => { wrap.remove(); document.removeEventListener('keydown', onKey, true); before?.focus?.({ preventScroll: true }); resolve(v); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); done(input ? null : false); }
+      else if (e.key === 'Enter' && input) { e.preventDefault(); done($('#askIn', wrap).value); }
+    };
+    document.addEventListener('keydown', onKey, true);
     $('#askNo', wrap).onclick = () => done(input ? null : false);
     $('#askYes', wrap).onclick = () => done(input ? $('#askIn', wrap).value : true);
     wrap.onclick = (e) => { if (e.target === wrap) done(input ? null : false); };
@@ -98,6 +150,15 @@ const ICONS = {
 };
 const icon = (n) => `<svg viewBox="0 0 24 24" class="i" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;
 const catTone = (id) => `tone-${CATEGORIES[id] ? id : 'other'}`;
+
+// Friendly empty screens: a small drawing, one line of what to do, and a button.
+const ART = {
+  wallet: '<rect x="14" y="30" width="92" height="62" rx="14" class="a-fill"/><rect x="20" y="36" width="80" height="50" rx="10" class="a-stitch"/><path d="M74 52h32v20H74a10 10 0 0 1 0-20z" class="a-flap"/><circle cx="80" cy="62" r="3.5" class="a-dot"/><circle cx="44" cy="22" r="10" class="a-coin"/><path d="M44 17v10M41 20h5a2 2 0 0 1 0 4h-4a2 2 0 0 0 0 4h5" class="a-coin-line"/>',
+  search: '<circle cx="54" cy="52" r="26" class="a-fill"/><circle cx="54" cy="52" r="18" class="a-stitch"/><path d="M74 72l20 20" class="a-handle"/>',
+  cycle: '<circle cx="60" cy="58" r="34" class="a-fill"/><path d="M84 46a26 26 0 0 0-46-6M36 70a26 26 0 0 0 46 6" class="a-handle"/><path d="M86 34v12H74M34 82V70h12" class="a-handle"/>',
+  chart: '<rect x="18" y="28" width="84" height="64" rx="14" class="a-fill"/><path d="M34 78V62M50 78V50M66 78V58M82 78V42" class="a-handle"/>',
+};
+const emptyState = (art, title, text, actions = '') => `<div class="empty-state"><svg viewBox="0 0 120 104" aria-hidden="true">${ART[art]}</svg><b>${title}</b><p>${text}</p>${actions}</div>`;
 
 function balances() {
   const b = {};
@@ -137,16 +198,20 @@ function pinPad({ title, subtitle = '', onDone, extra = '' }) {
     <div class="logo">👛</div>
     <h1>${title}</h1>
     <p class="muted" id="pinMsg">${subtitle}</p>
-    <div class="dots">${'<i></i>'.repeat(6)}</div>
-    <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}<span></span><button data-k="0">0</button><button data-k="del" aria-label="Delete">⌫</button></div>
+    <div class="dots" role="img" aria-label="0 of 6 digits entered">${'<i></i>'.repeat(6)}</div>
+    <div class="pad" role="group" aria-label="PIN keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}<span></span><button data-k="0">0</button><button data-k="del" aria-label="Delete last digit">⌫</button></div>
     ${extra}
   </div>`;
   const dots = $$('.dots i', root);
-  const show = () => dots.forEach((d, i) => d.classList.toggle('on', i < digits.length));
+  const show = () => {
+    dots.forEach((d, i) => d.classList.toggle('on', i < digits.length));
+    $('.dots', root)?.setAttribute('aria-label', `${digits.length} of 6 digits entered`);
+  };
   const api = {
     error(msg) {
       $('#pinMsg').textContent = msg;
       $('.dots').classList.add('shake');
+      buzz([30, 40, 30]);
       setTimeout(() => $('.dots')?.classList.remove('shake'), 400);
       digits = '';
       show();
@@ -155,7 +220,7 @@ function pinPad({ title, subtitle = '', onDone, extra = '' }) {
   };
   const press = async (k) => {
     if (k === 'del') digits = digits.slice(0, -1);
-    else if (digits.length < 6) digits += k;
+    else if (digits.length < 6) { digits += k; buzz(5); }
     show();
     if (digits.length === 6) {
       const d = digits;
@@ -178,16 +243,20 @@ async function showLock() {
     subtitle: 'Enter your PIN',
     extra: `<button class="link" id="forgot">Forgot PIN?</button>`,
     onDone: async (pin, api) => {
-      if (Date.now() < ui.waitUntil) return api.error(`Too many tries. Wait ${Math.ceil((ui.waitUntil - Date.now()) / 1000)}s`);
+      // The wrong-PIN counter survives closing the app, so guessing can't be sped up by reloading.
+      const g = await store.getGuard();
+      if (Date.now() < g.waitUntil) return api.error(`Too many tries. Wait ${Math.ceil((g.waitUntil - Date.now()) / 1000)}s`);
       api.message('Unlocking…');
       try {
         state = migrate(await store.unlock(pin));
-        ui.failed = 0;
+        if (g.failed) store.setGuard({ failed: 0, waitUntil: 0 });
         startApp();
       } catch {
-        ui.failed++;
-        if (ui.failed >= 5) ui.waitUntil = Date.now() + 30000 * (ui.failed - 4);
-        api.error(ui.failed >= 5 ? 'Wrong PIN. Wait a bit before trying again.' : 'Wrong PIN, try again');
+        g.failed++;
+        // 30s after 5 wrong tries, then doubling, up to an hour.
+        if (g.failed >= 5) g.waitUntil = Date.now() + Math.min(3600000, 30000 * 2 ** (g.failed - 5));
+        await store.setGuard(g);
+        api.error(g.failed >= 5 ? 'Wrong PIN. Wait a bit before trying again.' : 'Wrong PIN, try again');
       }
     },
   });
@@ -210,6 +279,9 @@ function migrate(s) {
   s.tasks ||= [];
   s.settings.payday ||= { mode: 'auto' };
   s.settings.notify ??= false;
+  s.settings.theme ||= 'system';
+  s.settings.receiptLang ||= s.settings.currency === 'HUF' ? 'hun' : 'sqi';
+  s.usage ||= { since: Date.now() };
   return s;
 }
 
@@ -220,6 +292,7 @@ function showOnboarding() {
       if (/-(US)$/.test(loc)) return 'USD';
       if (/-(GB)$/.test(loc)) return 'GBP';
       if (/^sq|-(AL)$/.test(loc)) return 'ALL';
+      if (/^hu|-(HU)$/.test(loc)) return 'HUF';
       if (/-(CH)$/.test(loc)) return 'CHF';
     } catch {}
     return 'EUR';
@@ -274,19 +347,25 @@ function choosePin(done, title = 'Choose a 6-digit PIN') {
 // ---------- App shell ----------
 function startApp() {
   document.onkeydown = null;
+  if (!ui.counted) { count('opens'); ui.counted = true; }
+  window.applyTheme?.(state.settings.theme);
   $('#app').innerHTML = `
+    <a class="skip" href="#view">Skip to content</a>
     <header class="top"><h1 id="title">Wallet</h1>
-      <div class="actions"><button data-action="lock" aria-label="Lock">${icon('lock')}</button><button data-action="settings" aria-label="Settings">${icon('gear')}</button></div>
+      <div class="actions"><button data-action="lock" aria-label="Lock the app">${icon('lock')}</button><button data-action="settings" aria-label="Settings">${icon('gear')}</button></div>
     </header>
-    <main id="view"></main>
-    <button class="fab" data-action="add" aria-label="Add">${icon('plus')}</button>
-    <nav class="tabs">
+    <main id="view" tabindex="-1"></main>
+    <button class="fab" data-action="add" aria-label="Add an expense">${icon('plus')}</button>
+    <nav class="tabs" aria-label="Sections">
       ${[['home', 'Home'], ['history', 'History'], ['cycles', 'Cycles'], ['insights', 'Insights']]
         .map(([k, n]) => `<button data-tab="${k}">${icon(k)}<span>${n}</span></button>`).join('')}
     </nav>
-    <div id="sheetWrap" class="sheet-wrap"><div class="sheet" id="sheet"></div></div>`;
-  $$('.tabs button').forEach((b) => (b.onclick = () => { ui.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }));
+    <div id="sheetWrap" class="sheet-wrap" aria-hidden="true"><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"></div></div>`;
+  $$('.tabs button').forEach((b) => (b.onclick = () => goTab(b.dataset.tab)));
   $('#sheetWrap').addEventListener('click', (e) => { if (e.target.id === 'sheetWrap') closeSheet(); });
+  sheetGestures();
+  ui.countUp = true;
+  ui.enter = true;
   render();
   // Home-screen shortcuts: open straight into adding or scanning.
   const launch = ui.launch; ui.launch = null;
@@ -294,17 +373,54 @@ function startApp() {
   if (launch === 'scan') { openEntry(); setTimeout(() => $('#picIn')?.click(), 400); }
 }
 
+// Switch tabs with a soft cross-fade where the browser supports it.
+function goTab(tab) {
+  if (tab === ui.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  ui.tab = tab;
+  ui.enter = true;
+  const swap = () => { render(); window.scrollTo(0, 0); };
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(swap);
+  else swap();
+}
+
 function render() {
   if (!state) return;
-  $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === ui.tab));
+  $$('.tabs button').forEach((b) => {
+    const on = b.dataset.tab === ui.tab;
+    b.classList.toggle('on', on);
+    if (on) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   const titles = { home: 'Wallet', history: 'History', cycles: 'Cycles', insights: 'Insights' };
   $('#title').textContent = titles[ui.tab];
   const v = $('#view');
   v.innerHTML = { home: homeView, history: historyView, cycles: cyclesView, insights: insightsView }[ui.tab]();
+  v.classList.toggle('enter', !!ui.enter);
+  ui.enter = false;
   if (ui.tab === 'history') {
     const s = $('#search');
-    s.oninput = () => { ui.search = s.value; $('#histList').innerHTML = historyList(); };
+    let t = null;
+    // Wait for a pause in typing so long histories don't redraw on every letter.
+    s.oninput = () => { clearTimeout(t); t = setTimeout(() => { ui.search = s.value; $('#histList').innerHTML = historyList(); }, 120); };
   }
+  if (ui.countUp && ui.tab === 'home') countUp($('.hero .big-num'));
+  ui.countUp = false;
+}
+
+// The balance rolls up to its value when the app opens.
+function countUp(el) {
+  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const final = el.textContent;
+  const target = +el.dataset.value;
+  if (!Number.isFinite(target) || Math.abs(target) < 1) return;
+  const t0 = performance.now(), dur = 650;
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / dur);
+    const e = 1 - (1 - p) ** 3;
+    el.textContent = p < 1 ? money(target * e) : final;
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 // ---------- Home ----------
@@ -330,7 +446,7 @@ function homeView() {
   return `
     <section class="hero">
       <small>Total balance</small>
-      <div class="big-num">${money(total)}</div>
+      <div class="big-num" data-value="${total}">${money(total)}</div>
       <small>Spent this month: <b>${money(spentMonth)}</b></small>
       ${pp ? `<button class="hero-link" data-action="tab" data-tab="cycles">Payday ${describeWhen(pp.daysLeft)} · regular costs until then ≈ <b>${money(fc.total)}</b> ›</button>` : ''}
     </section>
@@ -338,12 +454,13 @@ function homeView() {
     <button class="quick" data-action="add"><span>✏️</span> What did you spend? <i>e.g. sand 12</i></button>
     ${repeats.length ? `<div class="repeat"><small>Again</small><div class="chips scroll">${repeats.map((r) => `<button class="chip rep" data-action="repeat" data-id="${r.item.id}">${cat(r.item.cat).icon} ${esc(r.item.name)} <b>${money(r.amount)}</b></button>`).join('')}</div></div>` : ''}
     ${showSummary ? `<button class="card summary-cta" data-action="summary" data-y="${lastMonth.getFullYear()}" data-m="${lastMonth.getMonth()}"><span class="big-emoji">🗓️</span><span class="grow"><b>Your ${lastMonth.toLocaleDateString(undefined, { month: 'long' })} in review</b><small>Where the money went and what changed</small></span><span>›</span></button>` : ''}
+    ${installCard()}
     ${needBackup ? `<div class="card nudge"><span class="grow"><b>Back up your wallet</b><small>Everything lives only on this phone. Save an encrypted copy to Google Drive in two taps.</small></span><div class="remind-btns"><button class="primary sm" data-action="backup">Back up</button><button class="sm" data-action="backupLater">Later</button></div></div>` : ''}
     ${due.length ? `<h2>Reminders</h2><div class="reminders">${due.map(reminderCard).join('')}</div>` : ''}
     ${budgets.length ? `<h2>Budgets this month</h2><button class="card budgets" data-action="budgets">${budgets.map(budgetRow).join('')}</button>` : ''}
     ${cycles.length ? `<h2>Coming up</h2><div class="list">${cycles.map(cycleRow).join('')}</div>` : ''}
     <h2>Recent</h2>
-    ${recent.length ? `<div class="list">${recent.map(txRow).join('')}</div>` : `<div class="empty">Nothing yet. Tap <b>＋</b> and type something like <b>coffee 2</b>.<br><button class="link" data-action="demo">Or try it with sample data</button></div>`}
+    ${recent.length ? `<div class="list">${recent.map(txRow).join('')}</div>` : emptyState('wallet', 'Your wallet is empty', 'Tap <b>＋</b> and type something like <b>coffee 2</b>. The app works out the rest.', '<div class="empty-btns"><button class="primary sm" data-action="add">Add an expense</button><button class="sm" data-action="demo">Try sample data</button></div>')}
   `;
 }
 
@@ -370,7 +487,7 @@ function historyList() {
       return hay.includes(q);
     });
   }
-  if (!txs.length) return `<div class="empty">${q ? 'Nothing found.' : 'No entries yet.'}</div>`;
+  if (!txs.length) return q ? emptyState('search', 'Nothing found', `No entries match “${esc(ui.search)}”. Try a shorter word.`) : emptyState('wallet', 'No entries yet', 'Everything you add shows up here, newest first.', '<div class="empty-btns"><button class="primary sm" data-action="add">Add an expense</button></div>');
   const groups = [];
   for (const t of txs.slice(0, 400)) {
     const d = startOfDay(t.date);
@@ -420,6 +537,8 @@ function repeatPurchase(id) {
   if (!r) return;
   const tx = { id: uid(), type: 'expense', amount: r.amount, itemId: id, accountId: r.accountId, toAccountId: null, date: Date.now(), note: '', created: Date.now() };
   state.txs.push(tx);
+  count('repeats');
+  buzz(12);
   persist(); render();
   toast(`Added <b>${esc(r.item.name)}</b> ${money(r.amount)} · ${esc(accById(r.accountId)?.name || '')}`, { label: 'Undo', run: () => { state.txs = state.txs.filter((t) => t.id !== tx.id); persist(); render(); } });
 }
@@ -539,6 +658,7 @@ function openImport() {
           state.txs.push({ id: uid(), type: r.type, amount: r.amount, itemId: item.id, accountId, toAccountId: null, date: r.date, note: r.desc.slice(0, 80), created: Date.now(), importKey: r.key });
           n++;
         }
+        count('imported', n);
         persist(); closeSheet(); ui.tab = 'history'; render();
         toast(`Imported ${n} entries. Tap any of them to fix the category.`);
       };
@@ -656,7 +776,7 @@ function cyclesView() {
     ${tasks.length ? `<div class="list">${tasks.map(taskRow).join('')}</div>` : ''}
     <button class="quick" data-action="newRule"><span>➕</span> Add a rule <i>e.g. change cat sand every 8 days</i></button>
     <h2>Habits & cycles</h2>
-    ${active.length ? `<div class="list">${active.map(cycleRow).join('')}</div>` : `<div class="empty">No rhythms yet. When you buy the same thing 3 times, the app works out how often it happens.${state.txs.length ? '' : '<br><button class="link" data-action="demo">Try it with sample data</button>'}</div>`}
+    ${active.length ? `<div class="list">${active.map(cycleRow).join('')}</div>` : emptyState('cycle', 'No rhythms yet', 'When you buy the same thing 3 times, the app works out how often it happens.', state.txs.length ? '' : '<div class="empty-btns"><button class="sm" data-action="demo">Try sample data</button></div>')}
     ${learning.length ? `<h2>Learning</h2><p class="muted small">Bought twice. One more time and the app will know the rhythm.</p><div class="list">${learning.map((c) => `<button class="row" data-action="item" data-id="${c.item.id}"><span class="ico ${catTone(c.item.cat)}">${cat(c.item.cat).icon}</span><span class="grow"><b>${esc(c.item.name)}</b><small>last ${dayLabel(c.last).toLowerCase()}</small></span></button>`).join('')}</div>` : ''}
     ${irregular.length ? `<h2>No clear rhythm</h2><div class="list">${irregular.map((c) => `<button class="row" data-action="item" data-id="${c.item.id}"><span class="ico ${catTone(c.item.cat)}">${cat(c.item.cat).icon}</span><span class="grow"><b>${esc(c.item.name)}</b><small>${c.visits} times · on and off</small></span><span class="amt">${money(c.total)}</span></button>`).join('')}</div>` : ''}
   `;
@@ -703,8 +823,9 @@ function insightsView() {
       <button class="card cta" data-action="summary" data-y="${m.y}" data-m="${m.m}"><span class="big-emoji">🗓️</span><b>Month in review</b><small>tips and changes</small></button>
       <button class="card cta" data-action="budgets"><span class="big-emoji">🎯</span><b>Budgets</b><small>${Object.keys(state.settings.budgets || {}).length ? Object.keys(state.settings.budgets).length + ' set' : 'set limits'}</small></button>
     </div>
+    ${exp.length ? `<h2>Day by day</h2>${dayChart(exp, m, isNow ? now.getDate() : null)}` : ''}
     <h2>Where it went</h2>
-    ${cats.length ? `<div class="card">${cats.map(([c, v]) => `<div class="bar"><span>${cat(c).icon} ${cat(c).name}</span><b>${money(v)}</b><i style="width:${(v / max) * 100}%"></i></div>`).join('')}</div>` : '<div class="empty">No spending this month.</div>'}
+    ${cats.length ? `<div class="card">${cats.map(([c, v]) => `<div class="bar"><span>${cat(c).icon} ${cat(c).name}</span><b>${money(v)}</b><i style="width:${(v / max) * 100}%"></i></div>`).join('')}</div>` : emptyState('chart', 'No spending this month', 'Once you add expenses, this shows where the money went.')}
     ${items.length ? `<h2>Top things</h2><div class="list">${items.map(([id, v]) => { const it = itemById(id); return `<button class="row" data-action="item" data-id="${id}"><span class="ico ${catTone(it?.cat)}">${cat(it?.cat).icon}</span><span class="grow"><b>${esc(it?.name || '?')}</b><small>${((n) => n === 1 ? 'once' : n + ' times')(exp.filter((t) => t.itemId === id).length)}</small></span><span class="amt">${money(v)}</span></button>`; }).join('')}</div>` : ''}
     ${(() => { const pa = priceAlerts(state).filter((p) => p.change > 0).slice(0, 5); return pa.length ? `<h2>Prices going up</h2><div class="list">${pa.map((p) => `<button class="row" data-action="item" data-id="${p.item.id}"><span class="ico ${catTone(p.item.cat)}">${cat(p.item.cat).icon}</span><span class="grow"><b>${esc(p.item.name)}</b><small>was ${money(p.was)}, now ${money(p.now)}</small></span><span class="pill late">+${Math.round(p.change * 100)}%</span></button>`).join('')}</div>` : ''; })()}
     ${(() => { const mc = monthlyCosts(state).slice(0, 8); return mc.length ? `<h2>What things really cost</h2><div class="list">${mc.map((r) => `<button class="row" data-action="item" data-id="${r.item.id}"><span class="ico ${catTone(r.item.cat)}">${cat(r.item.cat).icon}</span><span class="grow"><b>${esc(r.item.name)}</b><small>${money(r.perYear)} a year</small></span><span class="right"><b class="amt">${money(r.perMonth)}</b><small>a month</small></span></button>`).join('')}</div>` : ''; })()}
@@ -712,19 +833,95 @@ function insightsView() {
   `;
 }
 
+// Spending per day for the month, with a dashed line for the daily average.
+function dayChart(exp, m, today) {
+  const days = new Date(m.y, m.m + 1, 0).getDate();
+  const per = new Array(days).fill(0);
+  for (const t of exp) per[new Date(t.date).getDate() - 1] += t.amount;
+  const max = Math.max(...per) || 1;
+  const upto = today || days;
+  const avg = per.slice(0, upto).reduce((a, b) => a + b, 0) / upto;
+  const W = 300, H = 92, gap = 2, bw = (W - gap * (days - 1)) / days;
+  const y = (v) => H - Math.max(v > 0 ? 3 : 0, (v / max) * (H - 6));
+  const bars = per.map((v, i) => {
+    const cls = today && i + 1 === today ? 'today' : today && i + 1 > today ? 'future' : '';
+    return `<rect class="${cls}" x="${(i * (bw + gap)).toFixed(2)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(2)}" height="${(H - y(v)).toFixed(1)}" rx="${Math.min(3, bw / 2).toFixed(1)}"><title>${fmtDate(new Date(m.y, m.m, i + 1).getTime())}: ${money(v)}</title></rect>`;
+  }).join('');
+  const busiest = per.indexOf(Math.max(...per));
+  return `<div class="card daychart">
+    <div class="daychart-top"><small>Each day</small><small>about <b>${money(avg)}</b> a day</small></div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Spending per day. Busiest day: ${fmtDate(new Date(m.y, m.m, busiest + 1).getTime())}, ${money(per[busiest])}. Average ${money(avg)} a day.">${bars}<line x1="0" x2="${W}" y1="${y(avg).toFixed(1)}" y2="${y(avg).toFixed(1)}" class="avg"/></svg>
+    <div class="daychart-axis"><small>1</small><small>${Math.ceil(days / 2)}</small><small>${days}</small></div>
+  </div>`;
+}
+
 // ---------- Sheets ----------
 function openSheet(html, onMount) {
-  $('#sheet').innerHTML = `<div class="grab"></div>${html}`;
-  $('#sheet').scrollTop = 0;
-  $('#sheetWrap').classList.add('open');
+  const wrap = $('#sheetWrap');
+  if (!wrap.classList.contains('open')) ui.lastFocus = document.activeElement;
+  const sheet = $('#sheet');
+  sheet.innerHTML = `<div class="grab" aria-hidden="true"></div>${html}`;
+  const h = $('.sheet-head h2', sheet);
+  if (h) h.id = 'sheetTitle';
+  $$('.x', sheet).forEach((x) => x.setAttribute('aria-label', 'Close'));
+  sheet.scrollTop = 0;
+  sheet.style.transform = '';
+  wrap.classList.add('open');
+  wrap.removeAttribute('aria-hidden');
+  $$('#view, header.top, .tabs, .fab').forEach((el) => el.setAttribute('inert', ''));
   document.body.classList.add('noscroll');
-  onMount && onMount($('#sheet'));
+  onMount && onMount(sheet);
+  // Move keyboard focus into the sheet (unless something inside already took it).
+  if (!sheet.contains(document.activeElement)) { sheet.setAttribute('tabindex', '-1'); sheet.focus({ preventScroll: true }); }
 }
 function closeSheet() {
-  $('#sheetWrap')?.classList.remove('open');
+  const wrap = $('#sheetWrap');
+  if (!wrap) return;
+  const wasOpen = wrap.classList.contains('open');
+  wrap.classList.remove('open');
+  wrap.setAttribute('aria-hidden', 'true');
+  $$('#view, header.top, .tabs, .fab').forEach((el) => el.removeAttribute('inert'));
   document.body.classList.remove('noscroll');
   ui.sheet = null;
+  if (wasOpen && ui.lastFocus?.isConnected) ui.lastFocus.focus({ preventScroll: true });
+  ui.lastFocus = null;
 }
+
+// Pull a sheet down to close it, like a native app.
+function sheetGestures() {
+  const sheet = $('#sheet');
+  let y0 = null, dy = 0, t0 = 0, dragging = false;
+  sheet.addEventListener('touchstart', (e) => {
+    const fromTop = e.target.closest('.grab, .sheet-head');
+    if (!fromTop && sheet.scrollTop > 0) { y0 = null; return; }
+    if (e.target.closest('input, select, textarea, .chips.scroll')) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); dragging = false;
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (!dragging && dy > 8 && sheet.scrollTop <= 0) { dragging = true; sheet.classList.add('dragging'); }
+    if (dragging) {
+      if (e.cancelable) e.preventDefault();
+      sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
+    }
+  }, { passive: false });
+  const end = () => {
+    if (!dragging) { y0 = null; return; }
+    sheet.classList.remove('dragging');
+    const fast = dy / Math.max(1, Date.now() - t0) > 0.6;
+    if (dy > 120 || (fast && dy > 40)) closeSheet();
+    sheet.style.transform = '';
+    y0 = null; dragging = false;
+  };
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', end);
+}
+
+// Escape closes the open sheet.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('#sheetWrap.open') && !$('.dialog-wrap')) closeSheet();
+});
 
 // ----- Add / edit entry -----
 function openEntry(tx = null, preset = {}) {
@@ -749,22 +946,22 @@ function openEntry(tx = null, preset = {}) {
 
   openSheet(`
     <div class="sheet-head"><h2>${tx ? 'Edit' : 'Add'}</h2><button class="x" data-action="close">✕</button></div>
-    <div class="seg" id="seg">${['expense', 'income', 'transfer'].map((t) => `<button data-t="${t}">${{ expense: 'Spent', income: 'Got', transfer: 'Move' }[t]}</button>`).join('')}</div>
+    <div class="seg" id="seg" role="group" aria-label="Kind of entry">${['expense', 'income', 'transfer'].map((t) => `<button data-t="${t}">${{ expense: 'Spent', income: 'Got', transfer: 'Move' }[t]}</button>`).join('')}</div>
     <div class="entry">
-      <input id="entry" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="What and how much?  e.g. sand 12" value="${esc(d.text)}">
-      <button class="cam" data-action="scan" title="Scan a receipt">📷</button>
+      <input id="entry" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="What and how much" placeholder="What and how much?  e.g. sand 12" value="${esc(d.text)}">
+      <button class="cam" data-action="scan" title="Scan a receipt" aria-label="Scan a receipt">📷</button>
     </div>
     <div id="scanPick" class="scan-pick" hidden><button class="chip" id="scanCam">📸 Take a photo</button><button class="chip" id="scanPic">🖼️ Choose a picture</button></div>
-    <div id="scanMsg" class="muted small"></div>
+    <div id="scanMsg" class="muted small" role="status" aria-live="polite"></div>
     <div id="sugs" class="chips"></div>
     <div id="newCat"></div>
-    <div class="amount-row"><span id="cur"></span><input id="amount" inputmode="decimal" placeholder="0.00" value="${d.amount ?? ''}"></div>
+    <div class="amount-row"><span id="cur" aria-hidden="true"></span><input id="amount" inputmode="decimal" aria-label="Amount" aria-describedby="calc" placeholder="0.00" value="${d.amount ?? ''}"><output id="calc" class="calc"></output></div>
     <div id="accs"></div>
     <div class="chips" id="dates">
       <button class="chip" data-day="0">Today</button><button class="chip" data-day="1">Yesterday</button>
-      <label class="chip date-chip">📅 <input type="date" id="date" max="${toInputDate(Date.now())}"></label>
+      <label class="chip date-chip">📅 <input type="date" id="date" aria-label="Pick a date" max="${toInputDate(Date.now())}"></label>
     </div>
-    <input id="note" class="note-in" placeholder="Note (optional)" value="${esc(tx?.type !== 'transfer' ? d.note : '')}">
+    <input id="note" class="note-in" aria-label="Note" placeholder="Note (optional)" value="${esc(tx?.type !== 'transfer' ? d.note : '')}">
     <button class="primary big" id="save">Save</button>
     ${tx ? '<button class="danger-link" id="del">Delete this entry</button>' : ''}
     <input type="file" id="camIn" accept="image/*" capture="environment" hidden>
@@ -827,7 +1024,14 @@ function openEntry(tx = null, preset = {}) {
       renderSugs();
     });
     entry.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#save', root).click(); } });
-    amount.addEventListener('input', () => { d.amountTouched = amount.value !== ''; });
+    // Little sums in the amount box: "12+3.50" shows "= 15.50".
+    const showCalc = () => {
+      const v = amount.value;
+      const out = $('#calc', root);
+      out.textContent = /[+\-*/×x÷]/.test(v.replace(/^-/, '')) && Number.isFinite(evalAmount(v)) ? '= ' + money(evalAmount(v)) : '';
+    };
+    amount.addEventListener('input', () => { d.amountTouched = amount.value !== ''; showCalc(); });
+    amount.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#save', root).click(); } });
     $$('#seg button', root).forEach((b) => (b.onclick = () => { d.type = b.dataset.t; d.pickTouched = false; renderSeg(); renderAccs(); renderSugs(); }));
     $$('#dates [data-day]', root).forEach((b) => (b.onclick = () => { d.date = Date.now() - +b.dataset.day * DAY; renderDates(); }));
     $('#date', root).onchange = (e) => { if (e.target.value) { d.date = fromInputDate(e.target.value); renderDates(); } };
@@ -838,15 +1042,21 @@ function openEntry(tx = null, preset = {}) {
       const msg = $('#scanMsg', root);
       try {
         const { scanReceipt } = await import('./receipt.js');
-        const r = await scanReceipt(file, (m) => (msg.textContent = m));
+        $('.entry', root).classList.add('scanning');
+        count('scans');
+        const r = await scanReceipt(file, (m) => (msg.textContent = m), { lang: state.settings.receiptLang });
+        if (r.total != null) count('scansFound');
         const name = r.merchant ? r.merchant.toLowerCase() : '';
         entry.value = [name, r.total != null ? r.total.toFixed(2) : ''].filter(Boolean).join(' ');
         if (r.date) { d.date = r.date; renderDates(); }
         d.amountTouched = false;
         entry.dispatchEvent(new Event('input'));
-        msg.textContent = r.total != null ? 'Found it. Check the amount and what it was, then save.' : "Couldn't find the total. Type it in please.";
+        msg.textContent = r.total != null ? 'Found it. Check the amount and what it was, then save.' : "Couldn't find the total. Type it in please, or try a photo in brighter light with the receipt flat.";
+        if (r.total != null) buzz(15);
       } catch (err) {
         msg.textContent = err.message || 'Scanning failed.';
+      } finally {
+        $('.entry', root)?.classList.remove('scanning');
       }
     };
     $('#scanCam', root).onclick = () => { $('#scanPick', root).hidden = true; $('#camIn', root).click(); };
@@ -855,15 +1065,18 @@ function openEntry(tx = null, preset = {}) {
     $('#picIn', root).onchange = (e) => handleFile(e.target.files[0]);
 
     $('#save', root).onclick = () => saveEntry(d, entry.value, amount.value, $('#note', root).value);
-    $('#del', root) && ($('#del', root).onclick = async () => {
-      if (!(await ask('Delete this entry?', { ok: 'Delete', danger: true }))) return;
+    $('#del', root) && ($('#del', root).onclick = () => {
+      // Delete straight away, with a few seconds to undo.
+      const gone = state.txs.find((t) => t.id === d.id);
       state.txs = state.txs.filter((t) => t.id !== d.id);
-      persist(); closeSheet(); render(); toast('Deleted');
+      persist(); closeSheet(); render();
+      toast('Entry deleted', { label: 'Undo', run: () => { if (gone && !state.txs.some((t) => t.id === gone.id)) { state.txs = [...state.txs, gone]; persist(); render(); } } });
     });
 
     renderSeg(); renderAccs(); renderDates();
     if (d.text) entry.dispatchEvent(new Event('input'));
     if (tx) { d.pickTouched = !!tx.itemId; d.pick = tx.itemId ? { ...itemById(tx.itemId), source: 'mine' } : null; amount.value = tx.amount; d.amountTouched = true; d.accountId = tx.accountId; renderAccs(); }
+    showCalc();
     renderSugs();
     if (!tx) setTimeout(() => entry.focus(), 250);
   });
@@ -871,7 +1084,7 @@ function openEntry(tx = null, preset = {}) {
 
 function saveEntry(d, rawText, rawAmount, note) {
   const parsed = parseEntry(state, rawText);
-  const amount = parseFloat(String(rawAmount).replace(',', '.'));
+  const amount = evalAmount(rawAmount);
   if (!(amount > 0)) return toast('How much was it? Add an amount.');
   if (!d.accountId) return toast('Pick an account.');
   let itemId = null;
@@ -908,7 +1121,8 @@ function saveEntry(d, rawText, rawAmount, note) {
     created: d.id ? state.txs.find((t) => t.id === d.id)?.created || Date.now() : Date.now(),
   };
   if (d.id) state.txs = state.txs.map((t) => (t.id === d.id ? tx : t));
-  else state.txs.push(tx);
+  else { state.txs.push(tx); count('added'); }
+  buzz(12);
   persist();
   closeSheet();
   render();
@@ -1211,6 +1425,7 @@ function openPayday() {
 function withTimeout(promise, ms) { return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]); }
 
 async function enableNotifications() {
+  if (isIOS() && !isInstalled()) return toast('On iPhone, add Wallet to your Home Screen first (Share ⬆︎ → Add to Home Screen), then turn notifications on from there.');
   if (!('Notification' in window) || !('serviceWorker' in navigator)) return toast("This browser can't show notifications. Use “Add to Google Calendar” on a rule instead.");
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return toast('Notifications are blocked. Allow them for this app in Chrome, then try again.');
@@ -1223,7 +1438,7 @@ async function enableNotifications() {
     reg.active?.postMessage('check-reminders');
   } catch {}
   openSettings();
-  toast(periodic ? 'Notifications on. Your phone checks for due reminders about once a day.' : 'Notifications on. Install the app on your phone so it can notify you while closed.');
+  toast(periodic ? 'Notifications on. Your phone checks for due reminders about once a day.' : isIOS() ? 'Notifications on. iPhones only let Wallet check when you open it, so also add your rules to Google Calendar for nudges while it is closed.' : 'Notifications on. Install the app on your phone so it can notify you while closed.');
 }
 
 async function disableNotifications() {
@@ -1273,6 +1488,56 @@ function openAccount(id) {
   });
 }
 
+// ----- Look, install and usage -----
+function setTheme(theme) {
+  state.settings.theme = theme;
+  persist();
+  try { localStorage.setItem('wallet-theme', theme); } catch {}
+  const apply = () => window.applyTheme?.(theme);
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(apply);
+  else apply();
+}
+
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+function installRow() {
+  if (isInstalled()) return '';
+  if (ui.installEvt) return `<button class="row" id="sInstall"><span class="ico">📲</span><span class="grow"><b>Install the app</b><small>Opens full screen from your home screen and works offline</small></span></button>`;
+  if (isIOS()) return `<div class="row static"><span class="ico">📲</span><span class="grow"><b>Add to Home Screen</b><small>In Safari, tap the Share button <span aria-hidden="true">⬆︎</span>, then “Add to Home Screen”. Wallet then opens full screen like an app.</small></span></div>`;
+  return '';
+}
+
+async function installApp() {
+  const evt = ui.installEvt;
+  if (!evt) return;
+  ui.installEvt = null;
+  evt.prompt();
+  const { outcome } = await evt.userChoice.catch(() => ({}));
+  if (outcome === 'accepted') { count('installs'); persist(); toast('Installed. Find Wallet on your home screen.'); }
+  render();
+  if ($('#sheetWrap.open') && $('#sInstall')) openSettings();
+}
+
+function usageText() {
+  const u = state.usage || {};
+  const n = (k) => u[k] || 0;
+  const parts = [`Opened ${n('opens')} time${n('opens') === 1 ? '' : 's'}`, `${n('added')} entries typed`];
+  if (n('repeats')) parts.push(`${n('repeats')} one-tap repeats`);
+  if (n('scans')) parts.push(`${n('scans')} receipts scanned, ${n('scansFound')} read`);
+  if (n('imported')) parts.push(`${n('imported')} imported from the bank`);
+  return `${parts.join(' · ')}. Counted since ${fmtDate(u.since || Date.now(), { day: 'numeric', month: 'short', year: 'numeric' })}, only on this device.`;
+}
+
+// A one-time card on the home screen that explains how to install on iPhone, or offers
+// the install button on Android.
+function installCard() {
+  if (isInstalled() || state.settings.installHidden || state.txs.length < 3) return '';
+  if (ui.installEvt) return `<div class="card nudge"><span class="grow"><b>Put Wallet on your home screen</b><small>It opens full screen, works offline and can remind you when things are due.</small></span><div class="remind-btns"><button class="primary sm" data-action="install">Install</button><button class="sm" data-action="installHide">Not now</button></div></div>`;
+  if (isIOS()) return `<div class="card nudge"><span class="grow"><b>Add Wallet to your Home Screen</b><small>Tap the Share button <span aria-hidden="true">⬆︎</span> at the bottom of Safari, then “Add to Home Screen”. It then opens full screen, like an app.</small></span><div class="remind-btns"><button class="sm" data-action="installHide">Got it</button></div></div>`;
+  return '';
+}
+
 // ----- Settings -----
 function openSettings() {
   const hasDemo = state.txs.some((t) => t.demo);
@@ -1284,6 +1549,8 @@ function openSettings() {
     <h3>General</h3>
     <div class="card form">
       <label>Currency<select id="sCur">${CURRENCIES.map((c) => `<option ${c === state.settings.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label>Look<select id="sTheme">${[['system', 'Same as my phone'], ['light', 'Light'], ['dark', 'Dark']].map(([v, n]) => `<option value="${v}" ${state.settings.theme === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>Receipt language<select id="sRcpt">${[['sqi', 'Albanian and English'], ['hun', 'Hungarian and English']].map(([v, n]) => `<option value="${v}" ${state.settings.receiptLang === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label>Lock the app when I leave it for<select id="sLock">${[[0, 'right away'], [1, '1 minute'], [5, '5 minutes'], [15, '15 minutes']].map(([v, n]) => `<option value="${v}" ${+state.settings.autoLockMin === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     </div>
     <h3>Reminders</h3>
@@ -1307,14 +1574,27 @@ function openSettings() {
     <div class="list">
       ${hasDemo ? `<button class="row" id="sDemoOff"><span class="ico">🧹</span><span class="grow"><b>Remove sample data</b></span></button>` : `<button class="row" data-action="demo"><span class="ico">🧪</span><span class="grow"><b>Add sample data</b><small>5 months of made-up entries, to see cycles</small></span></button>`}
     </div>
+    <h3>App</h3>
+    <div class="list">
+      ${installRow()}
+      <div class="row static"><span class="ico">📊</span><span class="grow"><b>Your usage</b><small>${usageText()}</small></span></div>
+    </div>
     <button class="danger-link" id="sWipe">Erase everything on this device</button>
-    <p class="muted small center">Wallet · your data never leaves this device<br>v0.1</p>
+    <p class="muted small center">Wallet · your data never leaves this device<br>v${APP_VERSION}</p>
     <input type="file" id="restoreIn" accept=".json,application/json" hidden>
   `, (root) => {
     $('#sPay', root).onclick = openPayday;
     $('#sNotify', root).onclick = () => (state.settings.notify ? disableNotifications() : enableNotifications());
-    $('#sCur', root).onchange = (e) => { state.settings.currency = e.target.value; persist(); render(); };
+    $('#sCur', root).onchange = (e) => {
+      state.settings.currency = e.target.value;
+      if (e.target.value === 'HUF') state.settings.receiptLang = 'hun';
+      if (e.target.value === 'ALL') state.settings.receiptLang = 'sqi';
+      persist(); render(); openSettings();
+    };
     $('#sLock', root).onchange = (e) => { state.settings.autoLockMin = +e.target.value; persist(); };
+    $('#sTheme', root).onchange = (e) => { setTheme(e.target.value); };
+    $('#sRcpt', root).onchange = (e) => { state.settings.receiptLang = e.target.value; persist(); toast('Receipts will be read in ' + (e.target.value === 'hun' ? 'Hungarian' : 'Albanian') + ' and English'); };
+    $('#sInstall', root) && ($('#sInstall', root).onclick = installApp);
     $('#sPin', root).onclick = () => {
       closeSheet();
       const keep = state;
@@ -1424,6 +1704,8 @@ const actions = {
   budgets: openBudgets,
   summary: (el) => openSummary(+el.dataset.y, +el.dataset.m),
   backup: backupNow,
+  install: installApp,
+  installHide: () => { state.settings.installHidden = true; persist(); render(); },
   backupLater: () => { state.settings.backupNudgeUntil = Date.now() + 7 * DAY; persist(); render(); },
   import: openImport,
   task: (el) => openTask(el.dataset.id),
@@ -1434,7 +1716,7 @@ const actions = {
   },
   later: (el) => snooze(el.dataset.kind, el.dataset.id),
   payday: openPayday,
-  tab: (el) => { ui.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
+  tab: (el) => goTab(el.dataset.tab),
   editAccount: (el) => openAccount(el.dataset.id),
   newAccount: () => openAccount(null),
   settings: openSettings,
@@ -1472,6 +1754,10 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => store.flush());
 
+// Android/desktop Chrome offers installing; keep the offer for our own button.
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ui.installEvt = e; if (state && ui.tab === 'home' && !$('#sheetWrap.open')) render(); });
+window.addEventListener('appinstalled', () => { ui.installEvt = null; if (state) render(); });
+
 // ---------- Boot ----------
 (async function boot() {
   try {
@@ -1485,6 +1771,17 @@ window.addEventListener('pagehide', () => store.flush());
   if (await store.hasVault()) showLock();
   else showOnboarding();
   if ('serviceWorker' in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      // Look for a new version when the app comes back to the front.
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // A new version was installed in the background: offer to switch now.
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || ui.reloading) return;
+      const reload = async () => { ui.reloading = true; await store.flush(); location.reload(); };
+      if (!state) reload();
+      else toast('A new version of Wallet is ready.', { label: 'Reload', run: reload });
+    });
   }
 })();

@@ -1,13 +1,25 @@
 {
+  "id": "./",
   "name": "Wallet",
   "short_name": "Wallet",
   "description": "Track your spending and learn how often you buy things.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "portrait",
   "background_color": "#f3f5f1",
   "theme_color": "#0b5d4b",
+  "categories": [
+    "finance",
+    "productivity",
+    "lifestyle"
+  ],
   "icons": [
     {
       "src": "icons/icon-192.png",

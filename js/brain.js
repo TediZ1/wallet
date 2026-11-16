@@ -65,7 +65,46 @@ export function knownItems(state) {
   return [...mine, ...builtin];
 }
 
+// Small caches so typing and drawing screens stay fast with years of entries. They are
+// rebuilt whenever the list of entries changes.
+const txKey = (state) => {
+  const t = state.txs;
+  const last = t[t.length - 1];
+  return t.length + '|' + (last ? last.id + last.amount + last.date + (last.itemId || '') : '');
+};
+let byItemMemo = { txs: null, key: '', map: null };
+export function txsByItem(state) {
+  const key = txKey(state);
+  if (byItemMemo.txs === state.txs && byItemMemo.key === key) return byItemMemo.map;
+  const map = new Map();
+  for (const t of state.txs) {
+    if (!t.itemId) continue;
+    let a = map.get(t.itemId);
+    if (!a) map.set(t.itemId, (a = []));
+    a.push(t);
+  }
+  byItemMemo = { txs: state.txs, key, map };
+  return map;
+}
+const normCache = new Map();
+function normC(s) {
+  let v = normCache.get(s);
+  if (v === undefined) {
+    if (normCache.size > 5000) normCache.clear();
+    normCache.set(s, (v = norm(s)));
+  }
+  return v;
+}
+
+let statsMemo = { txs: null, key: '', stats: null };
 export function usageStats(state) {
+  const key = txKey(state);
+  if (statsMemo.txs === state.txs && statsMemo.key === key) return statsMemo.stats;
+  const stats = computeUsage(state);
+  statsMemo = { txs: state.txs, key, stats };
+  return stats;
+}
+function computeUsage(state) {
   const stats = new Map();
   for (const t of state.txs) {
     if (!t.itemId) continue;
@@ -93,8 +132,8 @@ export function suggest(state, text, { type = 'expense', limit = 4 } = {}) {
   }
   const scored = [];
   for (const it of items) {
-    let best = aliasScore(q, norm(it.name));
-    for (const a of it.aliases || []) best = Math.max(best, aliasScore(q, norm(a)));
+    let best = aliasScore(q, normC(it.name));
+    for (const a of it.aliases || []) best = Math.max(best, aliasScore(q, normC(a)));
     if (best < 40) continue;
     const st = it.id ? stats.get(it.id) : null;
     if (st) best += Math.min(18, 4 * Math.log2(1 + st.count));
@@ -118,12 +157,15 @@ export function usualAccount(state, itemId) {
 }
 
 // Turn "sand 12,50 cash" into { text: 'sand', amount: 12.5, accountId }
+// "cash", "card", "bank" in English, Albanian and Hungarian pick the account.
+const ACC_WORDS = { cash: 'cash', kesh: 'cash', keszpenz: 'cash', card: 'card', karte: 'card', karta: 'card', kartya: 'card', bank: 'bank', banka: 'bank' };
+
 export function parseEntry(state, raw) {
   let s = String(raw || '').trim();
   let type = null;
   if (/^\+/.test(s)) { type = 'income'; s = s.slice(1); }
   let amount = null;
-  const numRe = /(?:€|\$|£|lek|all|eur)?\s*(\d{1,3}(?:[ .]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:€|\$|£|lek|eur)?/gi;
+  const numRe = /(?:€|\$|£|lek|all|eur|huf)?\s*(\d{1,3}(?:[ .]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:€|\$|£|lekë|leke|lek|eur|ft|huf)?(?![\p{L}])/giu;
   const matches = [...s.matchAll(numRe)];
   if (matches.length) {
     const m = matches[matches.length - 1];
@@ -141,7 +183,7 @@ export function parseEntry(state, raw) {
     const nw = norm(w);
     const acc =
       state.accounts.find((a) => !a.archived && norm(a.name) === nw) ||
-      (['cash', 'card', 'bank'].includes(nw) ? state.accounts.find((a) => !a.archived && a.type === nw) : null);
+      (ACC_WORDS[nw] ? state.accounts.find((a) => !a.archived && a.type === ACC_WORDS[nw]) : null);
     if (acc && !accountId && words.length > 1) accountId = acc.id;
     else keep.push(w);
   }
@@ -164,8 +206,8 @@ export function startOfDay(ts) {
 
 // Find the rhythm of one item from its purchase history.
 export function analyseItem(state, item, now = Date.now()) {
-  const txs = state.txs
-    .filter((t) => t.itemId === item.id && t.type !== 'transfer')
+  const txs = (txsByItem(state).get(item.id) || [])
+    .filter((t) => t.type !== 'transfer')
     .sort((a, b) => a.date - b.date);
   const days = [...new Set(txs.map((t) => startOfDay(t.date)))];
   const manual = state.cycles.find((c) => c.itemId === item.id && c.active !== false);
@@ -297,7 +339,7 @@ export function analyseTask(state, task, now = Date.now()) {
   };
   if (task.itemId) {
     // How many times you do it per purchase of the linked item.
-    const buys = [...new Set(state.txs.filter((t) => t.itemId === task.itemId && t.type === 'expense').map((t) => startOfDay(t.date)))].sort((a, b) => a - b);
+    const buys = [...new Set((txsByItem(state).get(task.itemId) || []).filter((t) => t.type === 'expense').map((t) => startOfDay(t.date)))].sort((a, b) => a - b);
     if (buys.length >= 2 && days.length >= 3) {
       const from = buys[0];
       const to = buys[buys.length - 1];

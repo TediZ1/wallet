@@ -9,22 +9,36 @@ const ITER = 310000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+let dbPromise = null;
 function openDb() {
-  return new Promise((resolve, reject) => {
+  // One connection for the whole session instead of opening the database on every save.
+  return (dbPromise ||= new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+    req.onsuccess = () => {
+      req.result.onversionchange = () => { req.result.close(); dbPromise = null; };
+      resolve(req.result);
+    };
+    req.onerror = () => { dbPromise = null; reject(req.error); };
+  }));
 }
 
-async function idb(mode, fn) {
+async function idb(mode, fn, retry = true) {
   const db = await openDb();
+  let tx;
+  try {
+    tx = db.transaction(STORE, mode);
+  } catch (e) {
+    // iPhones can drop the database connection while the app is in the background. Reconnect once.
+    dbPromise = null;
+    if (retry) return idb(mode, fn, false);
+    throw e;
+  }
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
     const req = fn(tx.objectStore(STORE));
     tx.oncomplete = () => resolve(req && req.result);
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
   });
 }
 
@@ -120,6 +134,7 @@ export async function wipe() {
   pending = null;
   await del(KEY);
   await del('digest').catch(() => {});
+  await del('guard').catch(() => {});
 }
 
 // Backups are the same encrypted format, so a backup file is safe to keep anywhere.
@@ -143,4 +158,13 @@ export async function putDigest(list) {
     if (list) await put('digest', { list, saved: Date.now() });
     else await del('digest');
   } catch {}
+}
+
+// Wrong-PIN counter. Kept outside the vault so reloading the app doesn't reset the wait
+// after too many wrong tries.
+export async function getGuard() {
+  try { return (await get('guard')) || { failed: 0, waitUntil: 0 }; } catch { return { failed: 0, waitUntil: 0 }; }
+}
+export async function setGuard(g) {
+  try { await put('guard', g); } catch {}
 }
