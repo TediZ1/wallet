@@ -8,7 +8,14 @@ learns how often you buy things (cat sand every ~3 weeks, barber every ~5 weeks)
   using a key derived from a 6-digit PIN (PBKDF2-SHA256, 310k iterations).
 - Accounts for cash, cards and bank, with transfers between them.
 - Cycles are found automatically after 3 purchases; you can also set one by hand.
-- Receipt scanning reads the photo on the device (Tesseract.js bundled in `vendor/`).
+- Receipt scanning reads the photo on the device (Tesseract.js bundled in `vendor/`), in English
+  plus Albanian or Hungarian (Settings → Receipt language). Photos are cleaned up first (shadows
+  and folds evened out, faded print darkened), and the total is double-checked against
+  subtotal + tax and paid − change.
+- Understands Albanian and Hungarian words as well as English ("kenyér 450", "bukë 80 kesh").
+- Amounts can be little sums: `12+3.50`.
+- Installs on Android (Install button) and iPhone (Share → Add to Home Screen).
+- Light, dark or follow-the-phone look.
 - Backups are encrypted files; CSV export for spreadsheets.
 
 ## Run locally
@@ -19,7 +26,11 @@ learns how often you buy things (cat sand every ~3 weeks, barber every ~5 weeks)
 - `js/dictionary.js` – built-in categories and common items
 - `js/store.js` – encrypted storage in IndexedDB
 - `js/receipt.js` – on-device receipt reading
+- `js/extras.js` – budgets, prices, month in review, bank CSV import
+- `js/theme.js` – applies the chosen light/dark look before the page draws
 - `js/app.js` – the UI
 - `sw.js`, `manifest.webmanifest` – offline + install
 
-Deploy: any static host over HTTPS (GitHub Pages). Bump `VERSION` in `sw.js` on each release.
+Deploy: any static host over HTTPS (GitHub Pages). Bump `VERSION` in `sw.js` (and `APP_VERSION`
+in `js/app.js`) on each release; open copies of the app then offer a "Reload" button.
+The scanner files are cached separately (`SCANNER` in `sw.js`); bump that only when `vendor/` changes.

@@ -4,6 +4,11 @@ import { allCycles, analyseItem, startOfDay, suggest, norm } from './brain.js';
 const DAY = 86400000;
 const monthRange = (y, m) => [new Date(y, m, 1).getTime(), new Date(y, m + 1, 1).getTime()];
 const sum = (arr) => arr.reduce((s, x) => s + x, 0);
+// Category of each item, looked up once instead of searching the item list for every entry.
+const catLookup = (state) => {
+  const m = new Map(state.items.map((i) => [i.id, i.cat]));
+  return (t) => m.get(t.itemId) || 'other';
+};
 
 // ---------- Budgets ----------
 export function budgetStatus(state, now = Date.now()) {
@@ -12,9 +17,10 @@ export function budgetStatus(state, now = Date.now()) {
   const daysIn = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
   const dayNo = d.getDate();
   const byCat = {};
+  const catOf = catLookup(state);
   for (const t of state.txs) {
     if (t.type !== 'expense' || t.date < from || t.date >= to) continue;
-    const c = state.items.find((i) => i.id === t.itemId)?.cat || 'other';
+    const c = catOf(t);
     byCat[c] = (byCat[c] || 0) + t.amount;
   }
   return Object.entries(state.settings.budgets || {})
@@ -29,8 +35,8 @@ export function budgetStatus(state, now = Date.now()) {
 }
 
 // ---------- Prices ----------
-export function priceTrend(state, itemId) {
-  const tx = state.txs.filter((t) => t.itemId === itemId && t.type === 'expense').sort((a, b) => a.date - b.date);
+export function priceTrend(state, itemId, own = null) {
+  const tx = (own || state.txs.filter((t) => t.itemId === itemId && t.type === 'expense')).slice().sort((a, b) => a.date - b.date);
   if (tx.length < 4) return { history: tx, change: null };
   const recent = tx.slice(-2);
   const before = tx.slice(-5, -2);
@@ -41,9 +47,11 @@ export function priceTrend(state, itemId) {
 
 export function priceAlerts(state, now = Date.now()) {
   const out = [];
+  const byItem = new Map();
+  for (const t of state.txs) if (t.type === 'expense' && t.itemId) (byItem.get(t.itemId) || byItem.set(t.itemId, []).get(t.itemId)).push(t);
   for (const it of state.items) {
-    if (it.cat === 'income') continue;
-    const p = priceTrend(state, it.id);
+    if (it.cat === 'income' || (byItem.get(it.id)?.length || 0) < 4) continue;
+    const p = priceTrend(state, it.id, byItem.get(it.id));
     if (p.change == null || Math.abs(p.change) < 0.08) continue;
     if (now - p.history[p.history.length - 1].date > 75 * DAY) continue;
     out.push({ item: it, ...p });
@@ -75,7 +83,7 @@ export function monthlyCosts(state, now = Date.now()) {
 export function monthSummary(state, y, m, catName = (c) => c) {
   const [from, to] = monthRange(y, m);
   const [pFrom, pTo] = monthRange(y, m - 1);
-  const catOf = (t) => state.items.find((i) => i.id === t.itemId)?.cat || 'other';
+  const catOf = catLookup(state);
   const exp = state.txs.filter((t) => t.type === 'expense' && t.date >= from && t.date < to);
   const prevExp = state.txs.filter((t) => t.type === 'expense' && t.date >= pFrom && t.date < pTo);
   const income = sum(state.txs.filter((t) => t.type === 'income' && t.date >= from && t.date < to).map((t) => t.amount));

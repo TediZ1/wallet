@@ -1,7 +1,14 @@
 // Receipt scanning. The text is read on your phone (Tesseract OCR, bundled with the app);
 // the photo is never uploaded anywhere.
+//
+// Faded thermal paper and crumpled receipts are the hard cases, so each photo is cleaned up
+// first (contrast stretched, then shadows and creases evened out), and when the first read
+// can't find the total, a second, stronger clean-up is tried.
 const BASE = new URL('../vendor/tesseract/', import.meta.url).href;
 const TESS_URL = BASE + 'tesseract.min.js';
+
+// Receipt languages. English is always read too, because most receipts mix in English words.
+export const RECEIPT_LANGS = { sqi: 'Albanian', hun: 'Hungarian' };
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -14,23 +21,139 @@ function loadScript(src) {
   });
 }
 
-// Shrink big photos so reading is quick.
-async function prepare(file) {
-  const img = await createImageBitmap(file);
-  const max = 1800;
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
+// ---------- Image clean-up ----------
+function toCanvas(w, h) {
   const c = document.createElement('canvas');
-  c.width = Math.round(img.width * scale);
-  c.height = Math.round(img.height * scale);
-  const ctx = c.getContext('2d');
-  ctx.filter = 'grayscale(1) contrast(1.4)';
-  ctx.drawImage(img, 0, 0, c.width, c.height);
+  c.width = w;
+  c.height = h;
   return c;
 }
 
-// English and Albanian words that mark the total on a receipt.
-const TOTAL_WORDS = /(total|totali|shuma|gjithsej|per t[eë] paguar|p[eë]r pages[eë]|vlera totale|vlera|amount due|to pay|grand|balance due|tot\.?)/i;
-const SKIP_WORDS = /(subtotal|sub total|n[eë]ntotal|vat|tax|tvsh|change|kusur|kthim|mbetja|cash back|discount|zbritje|ulje|pa tvsh)/i;
+// Spread the greys so faded print becomes dark again (ignores the 1% darkest and lightest).
+function stretch(gray) {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+  const cut = gray.length * 0.01;
+  let lo = 0, hi = 255, acc = 0;
+  while (lo < 255 && (acc += hist[lo]) < cut) lo++;
+  acc = 0;
+  while (hi > 0 && (acc += hist[hi]) < cut) hi--;
+  if (hi - lo < 10) return gray;
+  const k = 255 / (hi - lo);
+  const out = new Uint8ClampedArray(gray.length);
+  for (let i = 0; i < gray.length; i++) out[i] = (gray[i] - lo) * k;
+  return out;
+}
+
+// Black-and-white with a local threshold (Bradley): each pixel is compared with its
+// neighbourhood, so shadows, folds and uneven light don't swallow the text.
+function adaptive(gray, w, h) {
+  const integral = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += gray[y * w + x];
+      integral[(y + 1) * (w + 1) + x + 1] = integral[y * (w + 1) + x + 1] + row;
+    }
+  }
+  const r = Math.max(8, Math.round(Math.max(w, h) / 32));
+  const out = new Uint8ClampedArray(gray.length);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      const count = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const sum = integral[(y1 + 1) * (w + 1) + x1 + 1] - integral[y0 * (w + 1) + x1 + 1] - integral[(y1 + 1) * (w + 1) + x0] + integral[y0 * (w + 1) + x0];
+      out[y * w + x] = gray[y * w + x] * count < sum * 0.85 ? 0 : 255;
+    }
+  }
+  return out;
+}
+
+// Even out shadows and folds while keeping the soft edges of the letters: divide each pixel
+// by the brightness of the paper around it.
+function flatten(gray, w, h) {
+  const integral = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += gray[y * w + x];
+      integral[(y + 1) * (w + 1) + x + 1] = integral[y * (w + 1) + x + 1] + row;
+    }
+  }
+  const r = Math.max(10, Math.round(Math.max(w, h) / 24));
+  const out = new Uint8ClampedArray(gray.length);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      const count = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const mean = (integral[(y1 + 1) * (w + 1) + x1 + 1] - integral[y0 * (w + 1) + x1 + 1] - integral[(y1 + 1) * (w + 1) + x0] + integral[y0 * (w + 1) + x0]) / count;
+      // The local mean sits a little below the paper colour because of the text, hence 1.1.
+      out[y * w + x] = Math.min(255, (gray[y * w + x] / Math.max(1, mean * 1.1)) * 255);
+    }
+  }
+  return out;
+}
+
+function grayToCanvas(gray, w, h) {
+  const c = toCanvas(w, h);
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  for (let i = 0, j = 0; i < gray.length; i++, j += 4) {
+    img.data[j] = img.data[j + 1] = img.data[j + 2] = gray[i];
+    img.data[j + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+// Returns two cleaned-up versions of the photo: a gentle one and a strong one.
+async function prepare(file) {
+  const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
+  const long = Math.max(img.width, img.height);
+  const short = Math.min(img.width, img.height);
+  // Big photos are shrunk so reading is quick; small ones are enlarged so letters are tall enough.
+  let scale = Math.min(1, 2000 / long);
+  if (short * scale < 900) scale = Math.min(2.5, 900 / short);
+  const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+  const c = toCanvas(w, h);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, w, h);
+  img.close?.();
+  const px = ctx.getImageData(0, 0, w, h).data;
+  const gray = new Uint8ClampedArray(w * h);
+  for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = px[j] * 0.299 + px[j + 1] * 0.587 + px[j + 2] * 0.114;
+  const flat = stretch(flatten(gray, w, h));
+  return { gentle: grayToCanvas(flat, w, h), strong: () => grayToCanvas(adaptive(flat, w, h), w, h) };
+}
+
+// ---------- Reading the text ----------
+const fold = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+// OCR often reads letters inside words as digits ("T0TAL", "TOTA1"). Undo that for keyword checks.
+const asWords = (s) => fold(s).replace(/(?<=[a-z])0|0(?=[a-z])/g, 'o').replace(/(?<=[a-z])1|1(?=[a-z])/g, 'l').replace(/(?<=[a-z])5(?=[a-z])/g, 's');
+
+// Words that mark the total, in English, Albanian and Hungarian (accents removed). One misread
+// letter is allowed in "total" (OCR often reads TOTAL as TQTAL or TOTAI).
+const TOTAL_WORDS = /(total|totali|\bt[a-z]tal|\btot[a-z]l|shuma|gjithsej|per te paguar|per pagese|vlera totale|amount due|to pay|grand|balance due|tot\b|osszesen|osszeg|fizetendo|vegosszeg|fizetes|summa)/;
+const SKIP_WORDS = /(subtotal|sub total|nentotal|vat|tax|tvsh|change|kusur|kthim|mbetja|cash back|discount|zbritje|ulje|pa tvsh|afa\b|visszajar|kedvezmeny|keszpenz|tendered|rendering|cash\b|para ne dore|kartela|nipt|adoszam)/;
+// Lines whose amount helps check the total: subtotal + tax, and paid - change.
+const PART = {
+  sub: /(subtotal|sub total|nentotal|neto|net\b|pa tvsh)/,
+  tax: /(^|\W)(vat|tax|tvsh|afa)\b/,
+  paid: /(^|\W)(paguar|paid|tendered|cash|kesh|keszpenz|card|karte|kartya)\b/,
+  change: /(change|kusur|kthim|mbetja|visszajar)/,
+};
+const NOT_MERCHANT = /(nipt|nuis|nivf|tel|fatur|kupon|bloku|receipt|nyugta|adoszam|www|http|@|^\W*$|\*{3,}|-{3,}|={3,})/i;
+
+// Fix OCR slips inside amounts: "12,5O" -> "12,50", "I5.20" -> "15.20", "12, 50" -> "12,50".
+function fixNumbers(line) {
+  const swap = (t) => t.replace(/[Oo]/g, '0').replace(/[Il]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+  return line
+    .replace(/(\d)\s*([.,])\s(\d{2})(?!\d)/g, '$1$2$3')
+    .replace(/(?<![\p{L}\d])[\dOoIlSB]+[.,][\dOoIlSB]{2}(?![\p{L}\d])/gu, (t) => ((t.match(/[OoIlSB]/g) || []).length <= 1 && /\d/.test(t) ? swap(t) : t));
+}
 
 function numbersIn(line, allowInt = false) {
   if (allowInt) {
@@ -47,48 +170,78 @@ function numbersIn(line, allowInt = false) {
 }
 
 export function parseReceipt(text) {
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = text.split('\n').map((l) => fixNumbers(l.trim())).filter(Boolean);
+  const words = lines.map(asWords);
+  const amountOn = (i) => {
+    let n = numbersIn(lines[i], true);
+    // The amount is sometimes printed on the line below the word.
+    if (!n.length && lines[i + 1] && !TOTAL_WORDS.test(words[i + 1]) && !SKIP_WORDS.test(words[i + 1])) n = numbersIn(lines[i + 1], true);
+    return n.length ? n[n.length - 1] : null;
+  };
   let total = null;
-  for (const l of lines) {
-    if (TOTAL_WORDS.test(l) && !SKIP_WORDS.test(l)) {
-      const n = numbersIn(l, true);
-      if (n.length) total = n[n.length - 1];
-    }
+  let sure = false;
+  const parts = {};
+  words.forEach((w, i) => {
+    for (const [k, re] of Object.entries(PART)) if (parts[k] == null && re.test(w) && !(k === 'paid' && TOTAL_WORDS.test(w))) parts[k] = amountOn(i);
+    if (!TOTAL_WORDS.test(w) || SKIP_WORDS.test(w)) return;
+    const n = amountOn(i);
+    if (n != null) { total = n; sure = true; }
+  });
+  // Cross-check with subtotal + tax and with paid - change.
+  const near = (a, b) => a != null && b != null && Math.abs(a - b) < 0.02;
+  const bySum = parts.sub != null && parts.tax != null && parts.tax < parts.sub ? Math.round((parts.sub + parts.tax) * 100) / 100 : null;
+  const byChange = parts.paid != null && parts.change != null && parts.paid > parts.change ? Math.round((parts.paid - parts.change) * 100) / 100 : null;
+  if (total == null || !sure) {
+    if (bySum != null && (byChange == null || near(bySum, byChange))) { total = bySum; sure = true; }
+    else if (byChange != null && bySum == null) { total = byChange; sure = true; }
+  } else if (bySum != null && !near(total, bySum) && near(bySum, byChange)) {
+    total = bySum; // two independent sums agree, so the "Total" line was misread
   }
   if (total == null) {
-    const all = lines.flatMap(numbersIn).filter((n) => n < 100000);
+    const all = lines.filter((l, i) => !SKIP_WORDS.test(words[i]) && !PART.paid.test(words[i]) && !/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(l)).flatMap((l) => numbersIn(l)).filter((n) => n < 1000000);
     if (all.length) total = Math.max(...all);
   }
-  const merchant = (lines.find((l) => /[a-z]{3,}/i.test(l) && !/\d{4,}/.test(l)) || '').replace(/[^\p{L}\p{N}&' -]/gu, '').trim();
+  const merchant = (lines.slice(0, 8).find((l) => /\p{L}{3,}/u.test(l) && !/\d{4,}/.test(l) && !NOT_MERCHANT.test(fold(l)) && !TOTAL_WORDS.test(asWords(l))) || '')
+    .replace(/[^\p{L}\p{N}&' -]/gu, '').replace(/\s+/g, ' ').trim();
   let date = null;
-  const dm = text.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/);
-  const im = text.match(/(20\d{2})-(\d{2})-(\d{2})/);
-  if (im) date = new Date(+im[1], +im[2] - 1, +im[3]);
-  else if (dm) {
-    let y = +dm[3];
+  const ymd = text.match(/(20\d{2})[./-](\d{1,2})[./-](\d{1,2})/);
+  const dmy = text.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/);
+  if (ymd) date = new Date(+ymd[1], +ymd[2] - 1, +ymd[3], 12);
+  else if (dmy) {
+    let y = +dmy[3];
     if (y < 100) y += 2000;
-    date = new Date(y, +dm[2] - 1, +dm[1]);
+    date = new Date(y, +dmy[2] - 1, +dmy[1], 12);
   }
   if (date && (isNaN(date) || date > new Date() || date.getFullYear() < 2000)) date = null;
-  return { total, merchant: merchant.slice(0, 40), date: date ? date.getTime() : null, text };
+  return { total, sure, merchant: merchant.slice(0, 40), date: date ? date.getTime() : null, text };
 }
 
-export async function scanReceipt(file, onProgress = () => {}) {
+// langs: the extra receipt language besides English, e.g. 'sqi' or 'hun'.
+export async function scanReceipt(file, onProgress = () => {}, { lang = 'sqi' } = {}) {
   onProgress('Loading the scanner…');
   await loadScript(TESS_URL);
-  const canvas = await prepare(file);
-  onProgress('Reading the receipt…');
-  const worker = await window.Tesseract.createWorker(['eng', 'sqi'], 1, {
+  const pics = await prepare(file);
+  let pass = 'Reading the receipt…';
+  onProgress(pass);
+  const worker = await window.Tesseract.createWorker(['eng', RECEIPT_LANGS[lang] ? lang : 'sqi'], 1, {
     workerPath: BASE + 'worker.min.js',
     corePath: BASE,
     langPath: BASE + 'lang',
     logger: (m) => {
-      if (m.status === 'recognizing text') onProgress(`Reading the receipt… ${Math.round(m.progress * 100)}%`);
+      if (m.status === 'recognizing text') onProgress(`${pass} ${Math.round(m.progress * 100)}%`);
     },
   });
   try {
-    const { data } = await worker.recognize(canvas);
-    return parseReceipt(data.text || '');
+    const first = await worker.recognize(pics.gentle);
+    const a = parseReceipt(first.data.text || '');
+    if (a.sure) return a;
+    // Faded or crumpled: try again with a stronger clean-up and keep the better read.
+    pass = 'Looking closer…';
+    const second = await worker.recognize(pics.strong());
+    const b = parseReceipt(second.data.text || '');
+    const best = b.sure || (b.total != null && a.total == null) || (b.total != null && second.data.confidence > first.data.confidence) ? b : a;
+    const other = best === a ? b : a;
+    return { ...best, merchant: best.merchant || other.merchant, date: best.date || other.date };
   } finally {
     worker.terminate();
   }
