@@ -1,6 +1,6 @@
 // Applies the chosen look (system, light or dark) before the page paints, so it never flashes.
 (function () {
-  var COLORS = { light: '#f3f5f1', dark: '#0c1311' };
+  var COLORS = { light: '#f5f6f3', dark: '#0b100e' };
   window.applyTheme = function (theme) {
     var root = document.documentElement;
     if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
