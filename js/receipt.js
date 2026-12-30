@@ -150,7 +150,7 @@ const PART = {
 const NOT_MERCHANT = /(nipt|nuis|nivf|tel|fatur|kupon|bloku|receipt|nyugta|adoszam|www|http|@|^\W*$|\*{3,}|-{3,}|={3,})/i;
 
 // Fix OCR slips inside amounts: "12,5O" -> "12,50", "I5.20" -> "15.20", "12, 50" -> "12,50".
-function fixNumbers(line) {
+export function fixNumbers(line) {
   const swap = (t) => t.replace(/[Oo]/g, '0').replace(/[Il]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
   return line
     .replace(/(\d)\s*([.,])\s(\d{2})(?!\d)/g, '$1$2$3')
@@ -218,9 +218,54 @@ export function parseReceipt(text) {
   return { total, sure, merchant: merchant.slice(0, 40), date: date ? date.getTime() : null, text };
 }
 
-// langs: the extra receipt language besides English, e.g. 'sqi' or 'hun'.
-export async function scanReceipt(file, onProgress = () => {}, { lang = 'sqi' } = {}) {
+// ---------- QR code ----------
+// Every Albanian kupon tatimor has a QR code with the exact total, date and the shop's NIPT.
+// Phones with a built-in QR reader (Android Chrome) use it; others use the bundled jsQR.
+const JSQR_URL = new URL('../vendor/jsqr/jsQR.min.js', import.meta.url).href;
+function loadJsQR() {
+  return new Promise((resolve, reject) => {
+    if (window.jsQR) return resolve(window.jsQR);
+    const s = document.createElement('script');
+    s.src = JSQR_URL;
+    s.onload = () => resolve(window.jsQR);
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+export async function readQR(file) {
+  try {
+    const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
+    try {
+      if ('BarcodeDetector' in window) {
+        try {
+          const found = await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(img);
+          if (found[0]?.rawValue) return found[0].rawValue;
+        } catch {}
+      }
+      const jsQR = await loadJsQR();
+      // Try a few sizes: the QR is a small part of the photo.
+      for (const long of [1400, 2200, 900]) {
+        const scale = Math.min(1, long / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+        const c = toCanvas(w, h);
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, w, h);
+        const hit = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
+        if (hit?.data) return hit.data;
+        if (scale === 1) break;
+      }
+    } finally {
+      img.close?.();
+    }
+  } catch {}
+  return null;
+}
+
+// lang: the extra receipt language besides English, e.g. 'sqi' or 'hun'.
+// good(text, qrText): optional check that a read is good enough to skip the second, slower pass.
+export async function scanReceipt(file, onProgress = () => {}, { lang = 'sqi', good = null } = {}) {
   onProgress(tr('Loading the scanner…'));
+  const qrP = readQR(file);
   await loadScript(TESS_URL);
   const pics = await prepare(file);
   let pass = tr('Reading the receipt…');
@@ -235,15 +280,18 @@ export async function scanReceipt(file, onProgress = () => {}, { lang = 'sqi' } 
   });
   try {
     const first = await worker.recognize(pics.gentle);
+    const qr = await qrP;
     const a = parseReceipt(first.data.text || '');
-    if (a.sure) return a;
+    if (good ? good(a.text, qr) : a.sure) return { ...a, qr };
     // Faded or crumpled: try again with a stronger clean-up and keep the better read.
     pass = tr('Looking closer…');
     const second = await worker.recognize(pics.strong());
     const b = parseReceipt(second.data.text || '');
-    const best = b.sure || (b.total != null && a.total == null) || (b.total != null && second.data.confidence > first.data.confidence) ? b : a;
+    let best;
+    if (good) best = good.score(b.text, qr) > good.score(a.text, qr) ? b : a;
+    else best = b.sure || (b.total != null && a.total == null) || (b.total != null && second.data.confidence > first.data.confidence) ? b : a;
     const other = best === a ? b : a;
-    return { ...best, merchant: best.merchant || other.merchant, date: best.date || other.date };
+    return { ...best, merchant: best.merchant || other.merchant, date: best.date || other.date, qr, otherText: other.text };
   } finally {
     worker.terminate();
   }

@@ -1,5 +1,5 @@
-// Encrypted storage. Everything is kept on this device, encrypted with a key made
-// from your PIN (PBKDF2 + AES-GCM). Without the PIN the data cannot be read.
+// Encrypted storage. Everything is kept on this device, encrypted (PBKDF2 + AES-GCM) with a
+// key made from your PIN, or, while the PIN is switched off, from a random key on the device.
 
 const DB_NAME = 'wallet-brain';
 const STORE = 'kv';
@@ -105,6 +105,34 @@ export async function unlock(pin) {
   return state;
 }
 
+// Opening without a PIN. The data is still encrypted on the phone, but with a random key
+// kept next to it, so the app can open it by itself. Turning the PIN back on later
+// just means encrypting again with a chosen PIN (changePin) and deleting this key.
+const AUTO = 'autokey';
+
+export async function hasAutoKey() {
+  try { return !!(await get(AUTO)); } catch { return false; }
+}
+
+export async function createNoPin(state) {
+  const secret = b64(crypto.getRandomValues(new Uint8Array(32)));
+  // Key first: if the phone dies between the two writes, the old vault and PIN still work.
+  await put(AUTO, secret);
+  await create(secret, state);
+}
+
+export async function unlockNoPin() {
+  const secret = await get(AUTO);
+  if (!secret) throw new Error('No key');
+  return unlock(secret);
+}
+
+// After someone with an old PIN opens the app one last time, switch them to no PIN.
+export async function removePin(state) {
+  await flush();
+  await createNoPin(state);
+}
+
 export function lock() {
   session = null;
 }
@@ -127,6 +155,7 @@ export async function flush() {
 export async function changePin(state, newPin) {
   await flush();
   await create(newPin, state);
+  await del(AUTO).catch(() => {});
 }
 
 export async function wipe() {
@@ -135,17 +164,27 @@ export async function wipe() {
   await del(KEY);
   await del('digest').catch(() => {});
   await del('guard').catch(() => {});
+  await del(AUTO).catch(() => {});
 }
 
-// Backups are the same encrypted format, so a backup file is safe to keep anywhere.
+// With a PIN, backups are the same encrypted format, so a backup file is safe to keep anywhere.
+// Without a PIN there is nothing to lock the file with, so the backup holds the data as is.
 export async function exportBackup(state) {
   await flush();
-  return { app: 'wallet-brain', exported: new Date().toISOString(), vault: await get(KEY) };
+  const base = { app: 'wallet-brain', exported: new Date().toISOString() };
+  if (await hasAutoKey()) return { ...base, state };
+  return { ...base, vault: await get(KEY) };
+}
+
+export function parseBackup(file) {
+  const json = JSON.parse(file);
+  if (json.app !== 'wallet-brain' || !(json.vault || json.state)) throw new Error('This is not a Wallet backup file.');
+  return json;
 }
 
 export async function readBackup(file, pin) {
-  const json = JSON.parse(file);
-  if (json.app !== 'wallet-brain' || !json.vault) throw new Error('This is not a Wallet backup file.');
+  const json = parseBackup(file);
+  if (json.state) return json.state;
   const { state } = await decryptVault(json.vault, pin);
   return state;
 }
