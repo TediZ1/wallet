@@ -434,3 +434,28 @@ header.top { view-transition-name: top; }
 :root[data-theme="dark"] #toast { background: #e5eeea; color: #0c1311; }
 :root[data-theme="dark"] #toast button { color: #0b5d4b; }
 :root[data-theme="dark"] .acc, :root[data-theme="dark"] .quick, :root[data-theme="dark"] .list, :root[data-theme="dark"] .card, :root[data-theme="dark"] .empty-state { border: 1px solid var(--line); }
+
+/* ---- Kupon tatimor ---- */
+.kupon-quick { margin-top: 8px; }
+.kupon-badge { font-size: 0.8em; opacity: 0.75; font-weight: 400; }
+.kupon-reading { text-align: center; padding: 28px 8px 36px; }
+.kupon-spin { font-size: 44px; animation: pulse 1.2s ease-in-out infinite; }
+.kupon-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); margin-top: 10px; }
+.kupon-field input { font-size: 1rem; }
+.kupon-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.kupon-tag { display: inline-block; font-size: 0.72rem; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); }
+.kupon-warn { background: color-mix(in srgb, #e0a100 18%, transparent); border-radius: 12px; padding: 10px 12px; font-size: 0.9rem; margin: 10px 0; }
+.kupon-lines { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
+.kupon-line { display: grid; grid-template-columns: 1fr 6em 2.2em; grid-template-areas: "name amt x" "cat how how"; gap: 6px; align-items: center; padding: 10px; border-radius: 14px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.kupon-line.rest { opacity: 0.85; border: 1px dashed color-mix(in srgb, var(--text) 25%, transparent); background: transparent; }
+.kupon-line .kl-name { grid-area: name; min-width: 0; }
+.kupon-line .kl-amt { grid-area: amt; text-align: right; min-width: 0; }
+.kupon-line .kl-cat { grid-area: cat; min-width: 0; }
+.kupon-line .kl-x { grid-area: x; background: none; border: 0; color: var(--muted); font-size: 1rem; cursor: pointer; padding: 6px; }
+.kupon-line .kl-how { grid-area: how; text-align: right; line-height: 1.15; color: var(--muted); font-size: 0.72rem; }
+.kupon-line input, .kupon-line select { padding: 8px 10px; border-radius: 10px; font-size: 0.95rem; }
+.kupon-line input[readonly] { background: transparent; border-color: transparent; }
+.kupon-split { margin: 12px 0; }
+.kupon-g { display: flex; justify-content: space-between; padding: 6px 2px; border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent); }
+.kupon-from { display: flex; gap: 10px; align-items: center; padding: 10px 12px; margin: 8px 0; border-radius: 14px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.kupon-from small { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 2px; }

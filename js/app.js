@@ -5,6 +5,7 @@ import {
   guessCategory, startOfDay, analyseTask, payPeriod, forecastUntil, dueReminders, notificationDigest, remindsFor,
 } from './brain.js';
 import { tr, trn, getLang, setLang, LANGS, formatDate } from './i18n.js';
+import { initKuponUI, scanKupons, openKupon, kuponOf } from './kupon-ui.js';
 import { budgetStatus, priceTrend, priceAlerts, monthlyCosts, monthSummary, parseCSV, detectColumns, statementRows } from './extras.js';
 
 const DAY = 86400000;
@@ -14,7 +15,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.6.0';
 const ACC_TYPES = { cash: { en: 'Cash', icon: '💵' }, card: { en: 'Card', icon: '💳' }, bank: { en: 'Bank', icon: '🏦' } };
 for (const v of Object.values(ACC_TYPES)) Object.defineProperty(v, 'name', { get() { return tr(v.en); } });
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'ALL', 'CHF', 'PLN', 'RON', 'HUF', 'CZK', 'SEK', 'NOK', 'DKK', 'TRY', 'RSD', 'MKD', 'BGN', 'CAD', 'AUD', 'INR', 'JPY'];
@@ -78,6 +79,21 @@ function count(key, n = 1) {
   if (!state) return;
   const u = (state.usage ||= { since: Date.now() });
   u[key] = (u[key] || 0) + n;
+}
+
+initKuponUI({
+  getState: () => state, persist, render: () => render(), openSheet, closeSheet, toast, money, esc, uid, cat, activeAccounts, accIcon, buzz, count, toInputDate, fromInputDate, evalAmount,
+});
+
+// Pick one or many kupon photos and read them one after another.
+function pickKupons(camera = false) {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'image/*';
+  if (camera) inp.capture = 'environment';
+  else inp.multiple = true;
+  inp.onchange = () => scanKupons(inp.files, () => closeSheet());
+  inp.click();
 }
 
 // Amounts can be little sums: "12+3.50", "3*2,40", "20-4.5".
@@ -188,7 +204,7 @@ function txRow(t) {
   const amt = t.type === 'expense' ? -t.amount : t.type === 'income' ? t.amount : 0;
   return `<button class="row" data-action="editTx" data-id="${t.id}">
     <span class="ico ${t.type === 'transfer' ? 'tone-transfer' : catTone(itemById(t.itemId)?.cat)}">${txIcon(t)}</span>
-    <span class="grow"><b>${esc(txTitle(t))}</b><small>${t.type === 'transfer' ? tr('Transfer') : `${accIcon(acc)} ${esc(acc?.name || '')}`}${t.note && t.type !== 'transfer' ? ' · ' + esc(t.note) : ''}</small></span>
+    <span class="grow"><b>${esc(txTitle(t))}${t.receiptId ? ' <span class="kupon-badge" title="' + tr('From a kupon') + '">🧾</span>' : ''}</b><small>${t.type === 'transfer' ? tr('Transfer') : `${accIcon(acc)} ${esc(acc?.name || '')}`}${t.note && t.type !== 'transfer' ? ' · ' + esc(t.note) : ''}</small></span>
     <span class="amt ${amt < 0 ? 'neg' : amt > 0 ? 'pos' : ''}">${t.type === 'transfer' ? money(t.amount) : money(amt, { sign: true })}</span>
   </button>`;
 }
@@ -285,6 +301,8 @@ function migrate(s) {
   s.settings.theme ||= 'system';
   s.settings.receiptLang ||= s.settings.currency === 'HUF' ? 'hun' : 'sqi';
   s.usage ||= { since: Date.now() };
+  s.receipts ||= [];
+  s.kuponBrain ||= { words: {}, shops: {} };
   return s;
 }
 
@@ -374,7 +392,7 @@ function startApp() {
   // Home-screen shortcuts: open straight into adding or scanning.
   const launch = ui.launch; ui.launch = null;
   if (launch === 'add') openEntry();
-  if (launch === 'scan') { openEntry(); setTimeout(() => $('#picIn')?.click(), 400); }
+  if (launch === 'scan') { openEntry(); setTimeout(() => { const p = $('#scanPick'); if (p) p.hidden = false; }, 300); }
 }
 
 // Switch tabs with a soft cross-fade where the browser supports it.
@@ -456,6 +474,7 @@ function homeView() {
     </section>
     <div class="accounts">${accs.map((a) => `<button class="acc" data-action="editAccount" data-id="${a.id}"><span>${accIcon(a)} ${esc(a.name)}</span><b class="${bal[a.id] < 0 ? 'neg' : ''}">${money(bal[a.id])}</b></button>`).join('')}</div>
     <button class="quick" data-action="add"><span>✏️</span> ${tr('What did you spend?')} <i>${tr('e.g. sand 12')}</i></button>
+    <button class="quick kupon-quick" data-action="scanKupons"><span>🧾</span> ${tr('Scan kupons')} <i>${tr('one photo or many')}</i></button>
     ${repeats.length ? `<div class="repeat"><small>${tr('Again')}</small><div class="chips scroll">${repeats.map((r) => `<button class="chip rep" data-action="repeat" data-id="${r.item.id}">${cat(r.item.cat).icon} ${esc(r.item.name)} <b>${money(r.amount)}</b></button>`).join('')}</div></div>` : ''}
     ${showSummary ? `<button class="card summary-cta" data-action="summary" data-y="${lastMonth.getFullYear()}" data-m="${lastMonth.getMonth()}"><span class="big-emoji">🗓️</span><span class="grow"><b>${tr('Your {month} in review', { month: monthName(lastMonth.getFullYear(), lastMonth.getMonth(), { month: 'long' }) })}</b><small>${tr('Where the money went and what changed')}</small></span><span>›</span></button>` : ''}
     ${installCard()}
@@ -955,8 +974,9 @@ function openEntry(tx = null, preset = {}) {
       <input id="entry" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="${tr('What and how much')}" placeholder="${tr('What and how much?  e.g. sand 12')}" value="${esc(d.text)}">
       <button class="cam" data-action="scan" title="${tr('Scan a receipt')}" aria-label="${tr('Scan a receipt')}">📷</button>
     </div>
-    <div id="scanPick" class="scan-pick" hidden><button class="chip" id="scanCam">📸 ${tr('Take a photo')}</button><button class="chip" id="scanPic">🖼️ ${tr('Choose a picture')}</button></div>
+    <div id="scanPick" class="scan-pick" hidden><button class="chip" id="scanCam">📸 ${tr('Take a photo')}</button><button class="chip" id="scanPic">🖼️ ${tr('Choose pictures')}</button></div>
     <div id="scanMsg" class="muted small" role="status" aria-live="polite"></div>
+    ${kuponOf(tx) ? `<div class="kupon-from"><span class="grow">🧾 <b>${tr('From a kupon')}</b>${kuponOf(tx).merchant ? ' · ' + esc(kuponOf(tx).merchant) : ''}<small>${tr('Changes here are kept. Opening the whole kupon and saving it rebuilds its entries.')}</small></span><button class="sm" id="openKupon">${tr('Open the whole kupon')}</button></div>` : ''}
     <div id="sugs" class="chips"></div>
     <div id="newCat"></div>
     <div class="amount-row"><span id="cur" aria-hidden="true"></span><input id="amount" inputmode="decimal" aria-label="${tr('Amount')}" aria-describedby="calc" placeholder="0.00" value="${d.amount ?? ''}"><output id="calc" class="calc"></output></div>
@@ -968,8 +988,6 @@ function openEntry(tx = null, preset = {}) {
     <input id="note" class="note-in" aria-label="${tr('Note')}" placeholder="${tr('Note (optional)')}" value="${esc(tx?.type !== 'transfer' ? d.note : '')}">
     <button class="primary big" id="save">${tr('Save')}</button>
     ${tx ? `<button class="danger-link" id="del">${tr('Delete this entry')}</button>` : ''}
-    <input type="file" id="camIn" accept="image/*" capture="environment" hidden>
-    <input type="file" id="picIn" accept="image/*" hidden>
   `, (root) => {
     const entry = $('#entry', root);
     const amount = $('#amount', root);
@@ -1040,33 +1058,10 @@ function openEntry(tx = null, preset = {}) {
     $$('#dates [data-day]', root).forEach((b) => (b.onclick = () => { d.date = Date.now() - +b.dataset.day * DAY; renderDates(); }));
     $('#date', root).onchange = (e) => { if (e.target.value) { d.date = fromInputDate(e.target.value); renderDates(); } };
 
-    // Receipt
-    const handleFile = async (file) => {
-      if (!file) return;
-      const msg = $('#scanMsg', root);
-      try {
-        const { scanReceipt } = await import('./receipt.js');
-        $('.entry', root).classList.add('scanning');
-        count('scans');
-        const r = await scanReceipt(file, (m) => (msg.textContent = m), { lang: state.settings.receiptLang });
-        if (r.total != null) count('scansFound');
-        const name = r.merchant ? r.merchant.toLowerCase() : '';
-        entry.value = [name, r.total != null ? r.total.toFixed(2) : ''].filter(Boolean).join(' ');
-        if (r.date) { d.date = r.date; renderDates(); }
-        d.amountTouched = false;
-        entry.dispatchEvent(new Event('input'));
-        msg.textContent = r.total != null ? tr('Found it. Check the amount and what it was, then save.') : tr("Couldn't find the total. Type it in please, or try a photo in brighter light with the receipt flat.");
-        if (r.total != null) buzz(15);
-      } catch (err) {
-        msg.textContent = tr(err.message || 'Scanning failed.');
-      } finally {
-        $('.entry', root)?.classList.remove('scanning');
-      }
-    };
-    $('#scanCam', root).onclick = () => { $('#scanPick', root).hidden = true; $('#camIn', root).click(); };
-    $('#scanPic', root).onclick = () => { $('#scanPick', root).hidden = true; $('#picIn', root).click(); };
-    $('#camIn', root).onchange = (e) => handleFile(e.target.files[0]);
-    $('#picIn', root).onchange = (e) => handleFile(e.target.files[0]);
+    // Kupon / receipt: read it and show how it splits into categories.
+    $('#scanCam', root).onclick = () => { $('#scanPick', root).hidden = true; pickKupons(true); };
+    $('#scanPic', root).onclick = () => { $('#scanPick', root).hidden = true; pickKupons(false); };
+    $('#openKupon', root) && ($('#openKupon', root).onclick = () => openKupon(kuponOf(tx)));
 
     $('#save', root).onclick = () => saveEntry(d, entry.value, amount.value, $('#note', root).value);
     $('#del', root) && ($('#del', root).onclick = () => {
@@ -1723,6 +1718,7 @@ const actions = {
   add: () => openEntry(),
   close: closeSheet,
   editTx: (el) => openEntry(state.txs.find((t) => t.id === el.dataset.id)),
+  scanKupons: () => pickKupons(false),
   item: (el) => openItem(el.dataset.id),
   newCycle: openNewCycle,
   newRule: () => openRule(),
