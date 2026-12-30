@@ -1,9 +1,9 @@
 // Keeps the app working offline and sends reminder notifications. Bump VERSION when files change.
-const VERSION = 'wallet-v0.4.0';
+const VERSION = 'wallet-v0.5.0';
 const SCANNER = 'wallet-scanner-v1'; // the big receipt-reading files, kept across app updates. Bump if vendor/ changes.
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/theme.js', 'js/store.js', 'js/brain.js', 'js/dictionary.js', 'js/receipt.js', 'js/extras.js',
+  'js/app.js', 'js/theme.js', 'js/store.js', 'js/brain.js', 'js/dictionary.js', 'js/receipt.js', 'js/extras.js', 'js/i18n.js',
   'fonts/bricolage-grotesque-latin-wght-normal.woff2', 'fonts/bricolage-grotesque-latin-ext-wght-normal.woff2',
   'fonts/figtree-latin-400-normal.woff2', 'fonts/figtree-latin-500-normal.woff2', 'fonts/figtree-latin-600-normal.woff2', 'fonts/figtree-latin-700-normal.woff2',
   'fonts/figtree-latin-ext-400-normal.woff2', 'fonts/figtree-latin-ext-500-normal.woff2', 'fonts/figtree-latin-ext-600-normal.woff2', 'fonts/figtree-latin-ext-700-normal.woff2',
@@ -94,8 +94,11 @@ async function checkReminders() {
   if (!due.length) return;
   await kv('readwrite', (s) => s.put({ lastDay: today }, 'digest-meta'));
   const titles = due.map((r) => r.title);
-  await self.registration.showNotification(due.length === 1 ? titles[0] : `${due.length} things are due`, {
-    body: due.length === 1 ? 'Due today. Open Wallet to mark it done.' : titles.join(' · '),
+  const sq = digest.lang === 'sq';
+  const many = sq ? `${due.length} gjëra kanë afatin sot` : `${due.length} things are due`;
+  const one = sq ? 'Ka afatin sot. Hap Wallet për ta shënuar si të bërë.' : 'Due today. Open Wallet to mark it done.';
+  await self.registration.showNotification(due.length === 1 ? titles[0] : many, {
+    body: due.length === 1 ? one : titles.join(' · '),
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
     tag: 'wallet-reminders',

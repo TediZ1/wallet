@@ -1,6 +1,8 @@
 // Built-in knowledge: categories and common things people buy.
 // The app starts from this list and then learns your own words on top of it.
 
+import { tr } from './i18n.js';
+
 export const CATEGORIES = {
   groceries: { name: 'Groceries', icon: '🛒' },
   pets: { name: 'Pets', icon: '🐾' },
@@ -19,6 +21,12 @@ export const CATEGORIES = {
   income: { name: 'Income', icon: '💰' },
   other: { name: 'Other', icon: '📦' },
 };
+
+// Category names follow the app language.
+for (const v of Object.values(CATEGORIES)) {
+  const en = v.name;
+  Object.defineProperty(v, 'name', { get: () => tr(en), enumerable: true });
+}
 
 // name, category, aliases (words people might type, in English, Albanian and Hungarian)
 const RAW = [
