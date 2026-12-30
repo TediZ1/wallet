@@ -4,6 +4,8 @@
 // Faded thermal paper and crumpled receipts are the hard cases, so each photo is cleaned up
 // first (contrast stretched, then shadows and creases evened out), and when the first read
 // can't find the total, a second, stronger clean-up is tried.
+import { tr } from './i18n.js';
+
 const BASE = new URL('../vendor/tesseract/', import.meta.url).href;
 const TESS_URL = BASE + 'tesseract.min.js';
 
@@ -218,10 +220,10 @@ export function parseReceipt(text) {
 
 // langs: the extra receipt language besides English, e.g. 'sqi' or 'hun'.
 export async function scanReceipt(file, onProgress = () => {}, { lang = 'sqi' } = {}) {
-  onProgress('Loading the scanner…');
+  onProgress(tr('Loading the scanner…'));
   await loadScript(TESS_URL);
   const pics = await prepare(file);
-  let pass = 'Reading the receipt…';
+  let pass = tr('Reading the receipt…');
   onProgress(pass);
   const worker = await window.Tesseract.createWorker(['eng', RECEIPT_LANGS[lang] ? lang : 'sqi'], 1, {
     workerPath: BASE + 'worker.min.js',
@@ -236,7 +238,7 @@ export async function scanReceipt(file, onProgress = () => {}, { lang = 'sqi' } 
     const a = parseReceipt(first.data.text || '');
     if (a.sure) return a;
     // Faded or crumpled: try again with a stronger clean-up and keep the better read.
-    pass = 'Looking closer…';
+    pass = tr('Looking closer…');
     const second = await worker.recognize(pics.strong());
     const b = parseReceipt(second.data.text || '');
     const best = b.sure || (b.total != null && a.total == null) || (b.total != null && second.data.confidence > first.data.confidence) ? b : a;

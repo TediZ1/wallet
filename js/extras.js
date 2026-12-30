@@ -1,5 +1,6 @@
 // Budgets, price tracking, the month summary and bank statement import.
 import { allCycles, analyseItem, startOfDay, suggest, norm } from './brain.js';
+import { tr } from './i18n.js';
 
 const DAY = 86400000;
 const monthRange = (y, m) => [new Date(y, m, 1).getTime(), new Date(y, m + 1, 1).getTime()];
@@ -102,16 +103,16 @@ export function monthSummary(state, y, m, catName = (c) => c) {
   // A couple of things worth acting on, most useful first.
   const tips = [];
   const riser = catRows.filter((c) => c.prev > 0 && c.diff > 20 && c.diff / c.prev > 0.25).sort((a, b) => b.diff - a.diff)[0];
-  if (riser) tips.push({ icon: '📈', text: `${catName(riser.cat)} went up by ${Math.round((riser.diff / riser.prev) * 100)}% compared with the month before.`, amount: riser.diff });
+  if (riser) tips.push({ icon: '📈', text: tr('{cat} went up by {pct}% compared with the month before.', { cat: catName(riser.cat), pct: Math.round((riser.diff / riser.prev) * 100) }), amount: riser.diff });
   const faller = catRows.filter((c) => c.prev > 0 && c.diff < -20).sort((a, b) => a.diff - b.diff)[0];
-  if (faller) tips.push({ icon: '👏', text: `You spent less on ${catName(faller.cat).toLowerCase()} than the month before.`, amount: -faller.diff });
+  if (faller) tips.push({ icon: '👏', text: tr('You spent less on {cat} than the month before.', { cat: catName(faller.cat).toLowerCase() }), amount: -faller.diff });
   for (const b of Object.entries(state.settings.budgets || {})) {
     const [cat, limit] = b;
     const v = cats[cat]?.now || 0;
-    if (limit > 0 && v > limit) tips.push({ icon: '⚠️', text: `${catName(cat)} went over its budget.`, amount: v - limit });
+    if (limit > 0 && v > limit) tips.push({ icon: '⚠️', text: tr('{cat} went over its budget.', { cat: catName(cat) }), amount: v - limit });
   }
   const pa = priceAlerts(state).filter((p) => p.change > 0)[0];
-  if (pa) tips.push({ icon: '🏷️', text: `${pa.item.name} costs ${Math.round(pa.change * 100)}% more than it used to.`, amount: pa.now - pa.was });
+  if (pa) tips.push({ icon: '🏷️', text: tr('{what} costs {pct}% more than it used to.', { what: pa.item.name, pct: Math.round(pa.change * 100) }), amount: pa.now - pa.was });
   const small = exp.filter((t) => t.amount < 5);
   if (small.length >= 15) tips.push({ icon: '☕', text: `${small.length} small purchases under 5 added up.`, amount: sum(small.map((t) => t.amount)) });
   return { y, m, from, to, spent, prev, income, saved: income - spent, catRows, topItems, biggest, perDay: spent / days, count: exp.length, tips: tips.slice(0, 3) };
@@ -211,7 +212,7 @@ export function cleanDescription(s) {
     .replace(/\b\d[\d\s.,-]*\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return t.split(' ').slice(0, 3).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ') || 'Bank payment';
+  return t.split(' ').slice(0, 3).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ') || tr('Bank payment');
 }
 
 export function statementRows(state, rows, { cols, hasHeader }) {

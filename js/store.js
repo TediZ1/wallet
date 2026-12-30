@@ -153,9 +153,9 @@ export async function readBackup(file, pin) {
 // Reminder schedule for phone notifications. Only stored when you switch notifications on.
 // It holds reminder names and dates (no amounts, no accounts) so the phone can notify you
 // while the app is locked.
-export async function putDigest(list) {
+export async function putDigest(list, lang = 'en') {
   try {
-    if (list) await put('digest', { list, saved: Date.now() });
+    if (list) await put('digest', { list, lang, saved: Date.now() });
     else await del('digest');
   } catch {}
 }

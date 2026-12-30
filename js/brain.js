@@ -1,5 +1,6 @@
 // The "brain": understands what you type and finds the rhythm of your purchases.
 import { DICTIONARY } from './dictionary.js';
+import { tr, trn } from './i18n.js';
 
 const DAY = 86400000;
 
@@ -49,15 +50,15 @@ function aliasScore(q, a) {
 
 // All the things the app knows: your own items first, then the built-in list.
 export function knownItems(state) {
-  const builtinByName = new Map(DICTIONARY.map((d) => [norm(d.name), d]));
+  const builtinByName = new Map(DICTIONARY.flatMap((d) => [[norm(d.name), d], [norm(tr(d.name)), d]]));
   const mine = state.items.map((it) => {
     const b = builtinByName.get(norm(it.name));
     return { ...it, aliases: b ? [...new Set([...(it.aliases || []), ...b.aliases])] : it.aliases || [], source: 'mine' };
   });
   const taken = new Set(mine.map((i) => norm(i.name)));
-  const builtin = DICTIONARY.filter((d) => !taken.has(norm(d.name))).map((d) => ({
+  const builtin = DICTIONARY.filter((d) => !taken.has(norm(d.name)) && !taken.has(norm(tr(d.name)))).map((d) => ({
     id: null,
-    name: d.name,
+    name: tr(d.name),
     cat: d.cat,
     aliases: d.aliases,
     source: 'builtin',
@@ -279,28 +280,35 @@ export function allCycles(state, now = Date.now()) {
   return out;
 }
 
-export function describeEvery(days) {
+// approx: true gives "every ~2 weeks", for rhythms the app worked out itself.
+export function describeEvery(days, approx = false) {
   if (!days) return '';
   const d = Math.round(days);
-  if (d === 1) return 'every day';
-  if (d === 7) return 'every week';
-  if (d % 7 === 0 && d <= 56) return `every ${d / 7} weeks`;
-  if (d >= 28 && d <= 31) return 'every month';
-  if (d >= 58 && d <= 62) return 'every 2 months';
-  if (d >= 88 && d <= 93) return 'every 3 months';
-  if (d >= 360 && d <= 370) return 'every year';
-  return `every ${d} days`;
+  const s = (() => {
+    if (d === 1) return tr('every day');
+    if (d === 7) return tr('every week');
+    if (d % 7 === 0 && d <= 56) return tr('every {n} weeks', { n: d / 7 });
+    if (d >= 28 && d <= 31) return tr('every month');
+    if (d >= 58 && d <= 62) return tr('every {n} months', { n: 2 });
+    if (d >= 88 && d <= 93) return tr('every {n} months', { n: 3 });
+    if (d >= 360 && d <= 370) return tr('every year');
+    return tr('every {n} days', { n: d });
+  })();
+  if (!approx) return s;
+  // "every 2 weeks" -> "every ~2 weeks"; "every week" -> "every ~week"
+  const w = tr('every day').split(' ')[0];
+  return s.startsWith(w + ' ') ? w + ' ~' + s.slice(w.length + 1) : '~' + s;
 }
 
 export function describeWhen(daysLeft) {
   if (daysLeft == null) return '';
-  if (daysLeft === 0) return 'today';
-  if (daysLeft === 1) return 'tomorrow';
-  if (daysLeft === -1) return 'yesterday';
-  if (daysLeft < 0) return `${-daysLeft} days ago`;
-  if (daysLeft < 14) return `in ${daysLeft} days`;
-  if (daysLeft < 60) return `in ${Math.round(daysLeft / 7)} weeks`;
-  return `in ${Math.round(daysLeft / 30)} months`;
+  if (daysLeft === 0) return tr('today');
+  if (daysLeft === 1) return tr('tomorrow');
+  if (daysLeft === -1) return tr('yesterday');
+  if (daysLeft < 0) return tr('{n} days ago', { n: -daysLeft });
+  if (daysLeft < 14) return tr('in {n} days', { n: daysLeft });
+  if (daysLeft < 60) return trn(Math.round(daysLeft / 7), 'in {n} week', 'in {n} weeks');
+  return trn(Math.round(daysLeft / 30), 'in {n} month', 'in {n} months');
 }
 
 // Guess a category for something the app has never seen.
@@ -463,7 +471,7 @@ export function notificationDigest(state, now = Date.now()) {
   }
   for (const c of allCycles(state, now)) {
     if (!c.every || c.next == null || !remindsFor(c)) continue;
-    list.push({ title: 'Buy ' + c.item.name, next: c.next - (c.manual?.remindBefore || 0) * DAY, every: c.every, snoozeUntil: Math.max(c.manual?.snoozeUntil || 0, c.item.snoozeUntil || 0) });
+    list.push({ title: tr('Buy {what}', { what: c.item.name }), next: c.next - (c.manual?.remindBefore || 0) * DAY, every: c.every, snoozeUntil: Math.max(c.manual?.snoozeUntil || 0, c.item.snoozeUntil || 0) });
   }
   return list;
 }
