@@ -1,5 +1,5 @@
 /* Wallet 0.7 — calm, clean money app look.
-   Cool paper background, white cards with hairline borders, a soft violet card for the balance,
+   Cool paper background, white cards with hairline borders, a charcoal card for the balance with coral highlights,
    a sidebar on computers and a bottom bar with a centre + button on phones. */
 @font-face { font-family: "Bricolage"; src: url("fonts/bricolage-grotesque-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: "Bricolage"; src: url("fonts/bricolage-grotesque-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF; }
@@ -12,29 +12,29 @@
 @font-face { font-family: "Figtree"; src: url("fonts/figtree-latin-ext-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF; }
 
 :root {
-  --bg: #f7f7fa;
+  --bg: #f6f5f2;
   --card: #ffffff;
-  --sunk: #f1f0f6;
-  --text: #16131f;
-  --muted: #6b6880;
-  --line: #e6e5ee;
-  --accent: #5b45d6;
+  --sunk: #efede8;
+  --text: #1b1917;
+  --muted: #6f6a63;
+  --line: #e5e2db;
+  --accent: #d9523a;
   --accent-ink: #ffffff;
-  --accent-soft: #ece9fc;
-  --accent-strong: #5b45d6;
-  --hero: #e9e4ff;
-  --hero-2: #f7f4ff;
-  --hero-ink: #1d1736;
-  --hero-border: #ddd6fb;
-  --hilite: #5b45d6;
-  --glow: rgba(91, 69, 214, .12);
-  --hero-neg: #c2412a;
-  --hero-tile: rgba(255, 255, 255, .7);
-  --hero-tile-hover: #ffffff;
+  --accent-soft: #fbe7e1;
+  --accent-strong: #d9523a;
+  --hero: #1d1c20;
+  --hero-2: #3a3438;
+  --hero-ink: #faf7f4;
+  --hero-border: #1d1c20;
+  --hilite: #ffb49f;
+  --glow: rgba(255, 140, 110, .2);
+  --hero-neg: #ffb4a1;
+  --hero-tile: rgba(255, 255, 255, .08);
+  --hero-tile-hover: rgba(255, 255, 255, .14);
   --wallet: var(--hero);
   --wallet-2: var(--hero-2);
   --wallet-ink: var(--hero-ink);
-  --stitch: rgba(29, 23, 54, .1);
+  --stitch: rgba(250, 247, 244, .14);
   --gold: #e3a33b;
   --neg: #b8452e;
   --pos: #1f8a52;
@@ -42,8 +42,8 @@
   --warn-soft: #fbefd9;
   --late: #c0392b;
   --late-soft: #fbe5e1;
-  --shadow: 0 1px 2px rgba(22, 19, 31, .04);
-  --shadow-lift: 0 2px 6px rgba(22, 19, 31, .05), 0 12px 32px rgba(22, 19, 31, .08);
+  --shadow: 0 1px 2px rgba(27, 25, 23, .04);
+  --shadow-lift: 0 2px 6px rgba(27, 25, 23, .05), 0 12px 32px rgba(27, 25, 23, .08);
   --font-display: "Bricolage", "Figtree", system-ui, sans-serif;
   --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --r-lg: 24px;
@@ -54,19 +54,19 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0e0d14; --card: #17151f; --sunk: #1f1c29; --text: #ecebf3; --muted: #9a96ad; --line: #2a2737;
-    --accent: #a594ff; --accent-ink: #120d2b; --accent-soft: #2a2350;
-    --hero: #221c42; --hero-2: #33296b; --hero-ink: #f1eeff; --hero-border: #3a3170; --hilite: #c9bfff; --glow: rgba(165, 148, 255, .18);
-    --hero-neg: #ffb4a1; --hero-tile: rgba(255, 255, 255, .08); --hero-tile-hover: rgba(255, 255, 255, .14); --stitch: rgba(241, 238, 255, .14);
+    --bg: #111012; --card: #1a191c; --sunk: #232126; --text: #f1eeea; --muted: #a29d97; --line: #2d2a2e;
+    --accent: #ff8a6b; --accent-ink: #2a0e06; --accent-soft: #3a211b;
+    --hero: #232126; --hero-2: #3d3639; --hero-ink: #faf7f4; --hero-border: #34303a; --hilite: #ffb49f; --glow: rgba(255, 140, 110, .18);
+    --hero-neg: #ffb4a1; --hero-tile: rgba(255, 255, 255, .08); --hero-tile-hover: rgba(255, 255, 255, .14); --stitch: rgba(250, 247, 244, .14);
     --gold: #f0b75a; --neg: #f08a6f; --pos: #5fd394; --warn: #f2bd5c; --warn-soft: #3a2c12; --late: #ff8578; --late-soft: #3e1a17;
     --shadow: none; --shadow-lift: 0 12px 32px rgba(0, 0, 0, .45); color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0e0d14; --card: #17151f; --sunk: #1f1c29; --text: #ecebf3; --muted: #9a96ad; --line: #2a2737;
-  --accent: #a594ff; --accent-ink: #120d2b; --accent-soft: #2a2350;
-  --hero: #221c42; --hero-2: #33296b; --hero-ink: #f1eeff; --hero-border: #3a3170; --hilite: #c9bfff; --glow: rgba(165, 148, 255, .18);
-  --hero-neg: #ffb4a1; --hero-tile: rgba(255, 255, 255, .08); --hero-tile-hover: rgba(255, 255, 255, .14); --stitch: rgba(241, 238, 255, .14);
+  --bg: #111012; --card: #1a191c; --sunk: #232126; --text: #f1eeea; --muted: #a29d97; --line: #2d2a2e;
+  --accent: #ff8a6b; --accent-ink: #2a0e06; --accent-soft: #3a211b;
+  --hero: #232126; --hero-2: #3d3639; --hero-ink: #faf7f4; --hero-border: #34303a; --hilite: #ffb49f; --glow: rgba(255, 140, 110, .18);
+  --hero-neg: #ffb4a1; --hero-tile: rgba(255, 255, 255, .08); --hero-tile-hover: rgba(255, 255, 255, .14); --stitch: rgba(250, 247, 244, .14);
   --gold: #f0b75a; --neg: #f08a6f; --pos: #5fd394; --warn: #f2bd5c; --warn-soft: #3a2c12; --late: #ff8578; --late-soft: #3e1a17;
   --shadow: none; --shadow-lift: 0 12px 32px rgba(0, 0, 0, .45); color-scheme: dark;
 }
@@ -275,7 +275,7 @@ main { padding: 6px max(18px, env(safe-area-inset-right)) calc(112px + env(safe-
 .month-nav button:disabled { opacity: .25; }
 .bar { position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 9px 0 16px; font-size: 15px; isolation: isolate; }
 .bar em { font-style: normal; font-size: 12px; font-weight: 600; margin-left: 4px; }
-.bar i { position: absolute; left: 0; bottom: 5px; height: 6px; border-radius: 4px; background: var(--accent); }
+.bar i { position: absolute; left: 0; bottom: 5px; height: 6px; border-radius: 4px; background: color-mix(in srgb, var(--text) 78%, var(--card)); }
 .bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 5px; height: 6px; border-radius: 4px; background: var(--sunk); z-index: -1; }
 .kv { display: flex; justify-content: space-between; padding: 7px 0; }
 
@@ -293,7 +293,7 @@ main { padding: 6px max(18px, env(safe-area-inset-right)) calc(112px + env(safe-
 .budget-top { display: flex; justify-content: space-between; gap: 8px; }
 .budget-top b { font-family: var(--font-display); font-weight: 600; }
 .meter { height: 8px; background: var(--sunk); border-radius: 6px; overflow: hidden; }
-.meter i { display: block; height: 100%; border-radius: 6px; background: var(--accent); transition: width .4s; }
+.meter i { display: block; height: 100%; border-radius: 6px; background: color-mix(in srgb, var(--text) 78%, var(--card)); transition: width .4s; }
 .budget.close .meter i, .budget.pace .meter i { background: var(--gold); }
 .budget.over .meter i { background: var(--late); }
 .budget-form label.inline small { font-size: 12px; }
