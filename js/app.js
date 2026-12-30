@@ -16,6 +16,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const APP_VERSION = '0.6.0';
+// The PIN is switched off for now: the app opens straight away. The PIN screens are kept,
+// so setting this back to true brings them back.
+const USE_PIN = false;
 const ACC_TYPES = { cash: { en: 'Cash', icon: '💵' }, card: { en: 'Card', icon: '💳' }, bank: { en: 'Bank', icon: '🏦' } };
 for (const v of Object.values(ACC_TYPES)) Object.defineProperty(v, 'name', { get() { return tr(v.en); } });
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'ALL', 'CHF', 'PLN', 'RON', 'HUF', 'CZK', 'SEK', 'NOK', 'DKK', 'TRY', 'RSD', 'MKD', 'BGN', 'CAD', 'AUD', 'INR', 'JPY'];
@@ -259,7 +262,7 @@ function pinPad({ title, subtitle = '', onDone, extra = '' }) {
 async function showLock() {
   pinPad({
     title: tr('Welcome back'),
-    subtitle: tr('Enter your PIN'),
+    subtitle: USE_PIN ? tr('Enter your PIN') : tr('Enter your PIN one last time. After this, the app opens without it.'),
     extra: `<button class="link" id="forgot">${tr('Forgot PIN?')}</button>${langSwitch()}`,
     onDone: async (pin, api) => {
       // The wrong-PIN counter survives closing the app, so guessing can't be sped up by reloading.
@@ -269,6 +272,7 @@ async function showLock() {
       try {
         state = migrate(await store.unlock(pin));
         if (g.failed) store.setGuard({ failed: 0, waitUntil: 0 });
+        if (!USE_PIN) await store.removePin(state);
         startApp();
       } catch {
         g.failed++;
@@ -331,20 +335,22 @@ function showOnboarding() {
       ${Object.entries(ACC_TYPES).map(([k, v]) => `<label class="inline">${v.icon} ${v.name}<input id="ob_${k}" inputmode="decimal" placeholder="0"></label>`).join('')}
     </div>
     <button class="primary big" id="obNext">${tr('Continue')}</button>
-    <p class="muted small">${tr('Your data stays on this device, encrypted with a PIN you choose next.')}</p>
+    <p class="muted small">${USE_PIN ? tr('Your data stays on this device, encrypted with a PIN you choose next.') : tr('Your data stays on this device.')}</p>
   </div>`;
   $('#obNext').onclick = () => {
     const currency = $('#obCur').value;
     const accounts = Object.entries(ACC_TYPES).map(([k, v]) => ({
       id: uid(), name: v.name, type: k, start: parseFloat(($(`#ob_${k}`).value || '0').replace(',', '.')) || 0,
     }));
-    choosePin((pin) => {
+    const begin = (pin) => {
       state = migrate({ v: 1, settings: { currency }, accounts, items: [], txs: [], cycles: [] });
-      store.create(pin, state).then(() => {
+      (USE_PIN ? store.create(pin, state) : store.createNoPin(state)).then(() => {
         startApp();
         toast(tr('All set. Tap <b>+</b> to add your first expense.'));
       });
-    });
+    };
+    if (USE_PIN) choosePin(begin);
+    else begin();
   };
 }
 
@@ -374,7 +380,7 @@ function startApp() {
   $('#app').innerHTML = `
     <a class="skip" href="#view">${tr('Skip to content')}</a>
     <header class="top"><h1 id="title">Wallet</h1>
-      <div class="actions"><button data-action="lock" aria-label="${tr('Lock the app')}">${icon('lock')}</button><button data-action="settings" aria-label="${tr('Settings')}">${icon('gear')}</button></div>
+      <div class="actions">${USE_PIN ? `<button data-action="lock" aria-label="${tr('Lock the app')}">${icon('lock')}</button>` : ''}<button data-action="settings" aria-label="${tr('Settings')}">${icon('gear')}</button></div>
     </header>
     <main id="view" tabindex="-1"></main>
     <button class="fab" data-action="add" aria-label="${tr('Add an expense')}">${icon('plus')}</button>
@@ -1571,7 +1577,7 @@ function openSettings() {
       <label>${tr('Currency')}<select id="sCur">${CURRENCIES.map((c) => `<option ${c === state.settings.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
       <label>${tr('Look')}<select id="sTheme">${[['system', 'Same as my phone'], ['light', 'Light'], ['dark', 'Dark']].map(([v, n]) => `<option value="${v}" ${state.settings.theme === v ? 'selected' : ''}>${tr(n)}</option>`).join('')}</select></label>
       <label>${tr('Receipt language')}<select id="sRcpt">${[['sqi', 'Albanian and English'], ['hun', 'Hungarian and English']].map(([v, n]) => `<option value="${v}" ${state.settings.receiptLang === v ? 'selected' : ''}>${tr(n)}</option>`).join('')}</select></label>
-      <label>${tr('Lock the app when I leave it for')}<select id="sLock">${[[0, 'right away'], [1, '1 minute'], [5, '5 minutes'], [15, '15 minutes']].map(([v, n]) => `<option value="${v}" ${+state.settings.autoLockMin === v ? 'selected' : ''}>${tr(n)}</option>`).join('')}</select></label>
+      ${USE_PIN ? `<label>${tr('Lock the app when I leave it for')}<select id="sLock">${[[0, 'right away'], [1, '1 minute'], [5, '5 minutes'], [15, '15 minutes']].map(([v, n]) => `<option value="${v}" ${+state.settings.autoLockMin === v ? 'selected' : ''}>${tr(n)}</option>`).join('')}</select></label>` : ''}
     </div>
     <h3>${tr('Reminders')}</h3>
     <div class="list">
@@ -1583,10 +1589,10 @@ function openSettings() {
       <button class="row" data-action="budgets"><span class="ico">🎯</span><span class="grow"><b>${tr('Budgets')}</b><small>${Object.keys(state.settings.budgets || {}).length ? trn(Object.keys(state.settings.budgets).length, '{n} category with a limit', '{n} categories with a limit') : tr('Set a monthly limit per category')}</small></span></button>
       <button class="row" data-action="import"><span class="ico">🏦</span><span class="grow"><b>${tr('Import bank statement')}</b><small>${tr('A CSV file from your bank')}</small></span></button>
     </div>
-    <h3>${tr('Security & backup')}</h3>
+    <h3>${USE_PIN ? tr('Security & backup') : tr('Backup')}</h3>
     <div class="list">
-      <button class="row" id="sPin"><span class="ico">🔑</span><span class="grow"><b>${tr('Change PIN')}</b></span></button>
-      <button class="row" id="sBackup"><span class="ico">💾</span><span class="grow"><b>${tr('Back up now')}</b><small>${state.settings.lastBackup ? tr('Last backup {when}.', { when: dayLabel(state.settings.lastBackup).toLowerCase() }) + ' ' : ''}${tr('Encrypted, only your PIN opens it. Send it to Google Drive.')}</small></span></button>
+      ${USE_PIN ? `<button class="row" id="sPin"><span class="ico">🔑</span><span class="grow"><b>${tr('Change PIN')}</b></span></button>` : ''}
+      <button class="row" id="sBackup"><span class="ico">💾</span><span class="grow"><b>${tr('Back up now')}</b><small>${state.settings.lastBackup ? tr('Last backup {when}.', { when: dayLabel(state.settings.lastBackup).toLowerCase() }) + ' ' : ''}${USE_PIN ? tr('Encrypted, only your PIN opens it. Send it to Google Drive.') : tr('Send it to Google Drive to keep it safe.')}</small></span></button>
       <button class="row" id="sRestore"><span class="ico">📂</span><span class="grow"><b>${tr('Restore a backup')}</b><small>${tr('Replaces what is on this device')}</small></span></button>
       <button class="row" id="sCsv"><span class="ico">📄</span><span class="grow"><b>${tr('Export to spreadsheet')}</b><small>${tr('CSV file, not encrypted')}</small></span></button>
     </div>
@@ -1611,28 +1617,32 @@ function openSettings() {
       if (e.target.value === 'ALL') state.settings.receiptLang = 'sqi';
       persist(); render(); openSettings();
     };
-    $('#sLock', root).onchange = (e) => { state.settings.autoLockMin = +e.target.value; persist(); };
+    $('#sLock', root) && ($('#sLock', root).onchange = (e) => { state.settings.autoLockMin = +e.target.value; persist(); });
     $('#sTheme', root).onchange = (e) => { setTheme(e.target.value); };
     $('#sLang', root).onchange = (e) => { changeLang(e.target.value); };
     $('#sRcpt', root).onchange = (e) => { state.settings.receiptLang = e.target.value; persist(); toast(e.target.value === 'hun' ? tr('Receipts will be read in Hungarian and English') : tr('Receipts will be read in Albanian and English')); };
     $('#sInstall', root) && ($('#sInstall', root).onclick = installApp);
-    $('#sPin', root).onclick = () => {
+    $('#sPin', root) && ($('#sPin', root).onclick = () => {
       closeSheet();
       const keep = state;
       choosePin(async (pin) => { await store.changePin(keep, pin); state = keep; startApp(); toast(tr('PIN changed')); }, tr('Choose a new PIN'));
-    };
+    });
     $('#sBackup', root).onclick = backupNow;
     $('#sRestore', root).onclick = () => $('#restoreIn', root).click();
     $('#restoreIn', root).onchange = async (e) => {
       const f = e.target.files[0];
       if (!f) return;
+      e.target.value = '';
       const text = await f.text();
-      const pin = await ask(tr('Enter the PIN that was used when this backup was made.'), { ok: tr('Open backup'), input: tr('6-digit PIN') });
-      if (!pin) return;
+      let needsPin = true;
+      try { needsPin = !store.parseBackup(text).state; } catch {}
+      // Older backups are locked with the PIN that was in use when they were made.
+      const pin = needsPin ? await ask(tr('Enter the PIN that was used when this backup was made.'), { ok: tr('Open backup'), input: tr('6-digit PIN') }) : '';
+      if (needsPin && !pin) return;
       try {
         const restored = migrate(await store.readBackup(text, pin));
         if (!(await ask(tr('Restore {n} entries? What is on this device now will be replaced.', { n: restored.txs.length }), { ok: tr('Restore'), danger: true }))) return;
-        state = restored; persist(); closeSheet(); render(); toast(tr('Backup restored. Your PIN stays the same.'));
+        state = restored; persist(); closeSheet(); render(); toast(USE_PIN ? tr('Backup restored. Your PIN stays the same.') : tr('Backup restored.'));
       } catch (err) {
         toast(err.message?.includes('Wallet') ? tr(err.message) : tr('Wrong PIN or damaged file.'));
       }
@@ -1772,7 +1782,7 @@ async function lockApp() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { ui.hiddenAt = Date.now(); store.flush(); return; }
-  if (state && ui.hiddenAt && Date.now() - ui.hiddenAt >= (state.settings.autoLockMin || 0) * 60000) lockApp();
+  if (USE_PIN && state && ui.hiddenAt && Date.now() - ui.hiddenAt >= (state.settings.autoLockMin || 0) * 60000) lockApp();
 });
 window.addEventListener('pagehide', () => store.flush());
 
@@ -1790,8 +1800,13 @@ window.addEventListener('appinstalled', () => { ui.installEvt = null; if (state)
     $('#app').innerHTML = `<div class="onboard"><h1>${tr('Not supported')}</h1><p>${tr('This browser cannot keep your data safe. Please open the app over https in Chrome.')}</p></div>`;
     return;
   }
-  if (await store.hasVault()) showLock();
-  else showOnboarding();
+  if (await store.hasVault()) {
+    let opened = false;
+    if (!USE_PIN && (await store.hasAutoKey())) {
+      try { state = migrate(await store.unlockNoPin()); opened = true; startApp(); } catch {}
+    }
+    if (!opened) showLock();
+  } else showOnboarding();
   if ('serviceWorker' in navigator && window.isSecureContext) {
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('./sw.js').then((reg) => {
