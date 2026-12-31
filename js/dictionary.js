@@ -16,6 +16,7 @@ export const CATEGORIES = {
   shopping: { name: 'Shopping', icon: '🛍️' },
   fun: { name: 'Fun', icon: '🎬' },
   subs: { name: 'Subscriptions', icon: '🔁' },
+  kids: { name: 'Baby & kids', icon: '🧸' },
   gifts: { name: 'Gifts', icon: '🎁' },
   habits: { name: 'Habits', icon: '🚬' },
   income: { name: 'Income', icon: '💰' },

@@ -526,6 +526,7 @@ export const SQ = {
   "Shopping": "Blerje",
   "Fun": "Argëtim",
   "Subscriptions": "Abonime",
+  "Baby & kids": "Bebe & fëmijë",
   "Gifts": "Dhurata",
   "Habits": "Vese",
   "Income": "Të ardhura",

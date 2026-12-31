@@ -4,7 +4,7 @@
 import { SQ, tr, trn, formatDate } from './i18n.js';
 import { norm } from './brain.js';
 import { CATEGORIES } from './dictionary.js';
-import { parseFiscalQR, buildKupon, splitByCategory, learnFromKupon, findDuplicate, kuponJudge, categorizeLine } from './kupon.js';
+import { paymentHint, parseFiscalQR, buildKupon, splitByCategory, learnFromKupon, findDuplicate, kuponJudge, categorizeLine } from './kupon.js';
 
 let ctx = null;
 export function initKuponUI(c) { ctx = c; }
@@ -39,6 +39,7 @@ export async function scanKupons(files, done = () => {}) {
     if (!document.getElementById('kMsg')) return; // closed while reading
     const k = buildKupon(st(), { text: r.text, qr: parseFiscalQR(r.qr) });
     if (!k.merchant && r.merchant) k.merchant = r.merchant;
+    k.pay = paymentHint(r.text || '');
     if (k.total != null) ctx.count('scansFound');
     openKupon(k, { left: files.length - i - 1, onDone: () => next(i + 1) });
   };
@@ -54,7 +55,8 @@ export function openKupon(k, { left = 0, onDone = null } = {}) {
   const saved = (state.receipts || []).some((r) => r.id === k.id);
   const dup = findDuplicate(state, k);
   const accs = ctx.activeAccounts();
-  k.accountId ||= (accs.find((a) => a.type === 'cash') || accs[0])?.id;
+  // The kupon says how it was paid (cash or card), so pick a matching account.
+  k.accountId ||= (accs.find((a) => a.type === (k.pay || 'cash')) || (k.pay === 'card' && accs.find((a) => a.type === 'bank')) || accs[0])?.id;
   k.date ||= Date.now();
   const catOptions = (sel) => Object.entries(CATEGORIES).filter(([c]) => c !== 'income').map(([c, v]) => `<option value="${c}" ${c === sel ? 'selected' : ''}>${v.icon} ${ctx.esc(v.name)}</option>`).join('');
 
