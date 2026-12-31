@@ -167,7 +167,7 @@ export function openKupon(k, { left = 0, onDone = null } = {}) {
 }
 
 // One entry per category, each linked back to the kupon. Saving a kupon again replaces its entries.
-function saveKupon(k) {
+function saveKupon(k, { quiet = false } = {}) {
   const state = st();
   state.receipts ||= [];
   k.lines = k.lines.filter((l) => l.amount > 0).map((l) => ({ ...l, name: l.name || tr('Something') }));
@@ -191,10 +191,9 @@ function saveKupon(k) {
       created: old[i]?.created || Date.now(),
     });
   });
-  const keep = { id: k.id, iic: k.iic, nipt: k.nipt, merchant: k.merchant, date: k.date, total: k.total, fromQR: k.fromQR, shopCat: k.shopCat, accountId: k.accountId, savedAt: Date.now(), lines: k.lines.map(({ name, amount, cat, how, rest }) => ({ name, amount, cat, how, ...(rest ? { rest } : {}) })) };
+  const keep = { id: k.id, ...(k.importKey ? { importKey: k.importKey } : {}), iic: k.iic, nipt: k.nipt, merchant: k.merchant, date: k.date, total: k.total, fromQR: k.fromQR, shopCat: k.shopCat, accountId: k.accountId, savedAt: Date.now(), lines: k.lines.map(({ name, amount, cat, how, rest }) => ({ name, amount, cat, how, ...(rest ? { rest } : {}) })) };
   state.receipts = [...state.receipts.filter((r) => r.id !== k.id), keep];
-  ctx.persist();
-  ctx.render();
+  if (!quiet) { ctx.persist(); ctx.render(); }
   return groups.length;
 }
 
@@ -209,6 +208,81 @@ function categoryItem(cat) {
     state.items.push(item);
   }
   return item;
+}
+
+// ---------- Importing a kupon file ----------
+// A .json file of kupons that were already read (e.g. from photos sent by email). Each kupon is
+// saved like a scanned one: one entry per category, linked to the kupon, editable later.
+// Kupons that are already in the app are skipped, so the same file can be imported twice safely.
+export function parseKuponFile(text) {
+  const data = JSON.parse(text);
+  if (!data || data.kind !== 'wallet-kupons' || !Array.isArray(data.kupons)) throw new Error('kind');
+  return data.kupons.map((x) => ({
+    key: String(x.key || ''),
+    merchant: String(x.merchant || ''),
+    nipt: x.nipt || null,
+    iic: x.iic || null,
+    date: x.date ? new Date(x.date).getTime() : null,
+    total: Number(x.total) || 0,
+    pay: x.pay === 'card' || x.pay === 'cash' ? x.pay : null,
+    ask: !!x.ask,
+    lines: (x.lines || []).map((l) => ({ name: String(l.name || ''), amount: Math.round(Number(l.amount) * 100) / 100 || 0, cat: CATEGORIES[l.cat] ? l.cat : 'other', how: 'learned' })).filter((l) => l.amount > 0),
+  })).filter((k) => k.key && k.date && k.lines.length);
+}
+
+export function alreadyImported(state, k) {
+  return (state.receipts || []).some((r) => (r.importKey && r.importKey === k.key) || (k.iic && r.iic === k.iic) ||
+    (Math.abs((r.total || 0) - k.total) < 0.01 && r.date && Math.abs(r.date - k.date) < 5 * 60000 && norm(r.merchant || '') === norm(k.merchant)));
+}
+
+export function openKuponImport() {
+  let list = [];
+  ctx.openSheet(`
+    <div class="sheet-head"><h2>${tr('Import kupons')}</h2><button class="x" data-action="close">✕</button></div>
+    <p class="muted small">${tr('Pick a kupon file (.json). Each kupon is added with its lines split into categories, like a scanned one. Kupons you already have are skipped.')}</p>
+    <button class="primary big" id="kiPick">${tr('Choose kupon file')}</button>
+    <input type="file" id="kiFile" accept=".json,application/json" hidden>
+    <div id="kiBody"></div>`, (root) => {
+    const $ = (q) => root.querySelector(q);
+    $('#kiPick').onclick = () => $('#kiFile').click();
+    const accFor = (pay) => { const accs = ctx.activeAccounts(); return (accs.find((a) => a.type === (pay || 'cash')) || (pay === 'card' && accs.find((a) => a.type === 'bank')) || accs[0])?.id; };
+    const label = () => { const n = list.filter((x) => x.include).length; return trn(n, 'Import {n} kupon', 'Import {n} kupons'); };
+    const draw = () => {
+      const dupes = list.filter((x) => x.dup).length;
+      $('#kiBody').innerHTML = `
+        <p class="note">${tr('Found {n} kupons', { n: list.length })}${dupes ? `, ${tr('{n} already in the app', { n: dupes })}` : ''}. ${tr("Untick any you don't want.")}</p>
+        <div class="list import-list">${list.map((x, i) => `<label class="row imrow ${x.dup ? 'dup' : ''}">
+          <input type="checkbox" data-i="${i}" ${x.include ? 'checked' : ''} ${x.dup ? 'disabled' : ''}>
+          <span class="grow"><b>${ctx.esc(x.k.merchant)}</b><small>${formatDate(x.k.date, { day: 'numeric', month: 'short', year: 'numeric' })} · ${splitByCategory(x.k.lines).map((g) => (CATEGORIES[g.cat] || CATEGORIES.other).icon).join(' ')}${x.dup ? ' · ' + tr('already in the app') : x.k.ask ? ' · ' + tr('check the date') : ''}</small></span>
+          <span class="amt neg">${ctx.money(-x.k.total, { sign: true })}</span>
+        </label>`).join('')}</div>
+        <button class="primary big" id="kiGo" ${list.some((x) => x.include) ? '' : 'disabled'}>${label()}</button>`;
+      root.querySelectorAll('.imrow input').forEach((c) => (c.onchange = () => { list[+c.dataset.i].include = c.checked; $('#kiGo').textContent = label(); $('#kiGo').disabled = !list.some((x) => x.include); }));
+      $('#kiGo').onclick = () => {
+        const state = st();
+        let n = 0;
+        for (const x of list.filter((y) => y.include && !alreadyImported(state, y.k))) {
+          const k = { id: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), importKey: x.k.key, iic: x.k.iic, nipt: x.k.nipt, merchant: x.k.merchant, date: x.k.date, total: x.k.total, fromQR: false, shopCat: null, accountId: accFor(x.k.pay), lines: x.k.lines.map((l) => ({ ...l })) };
+          saveKupon(k, { quiet: true });
+          n++;
+        }
+        ctx.persist(); ctx.closeSheet(); ctx.render();
+        ctx.toast(trn(n, 'Imported {n} kupon. Tap any entry to change it.', 'Imported {n} kupons. Tap any entry to change it.'));
+      };
+    };
+    $('#kiFile').onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        const state = st();
+        list = parseKuponFile(await f.text()).sort((a, b) => b.date - a.date).map((k) => { const dup = alreadyImported(state, k); return { k, dup, include: !dup && !k.ask }; });
+        if (!list.length) throw new Error('none');
+        draw();
+      } catch {
+        $('#kiBody').innerHTML = `<p class="note">${tr("That file isn't a kupon file.")}</p>`;
+      }
+    };
+  });
 }
 
 // For the edit sheet of an entry that came from a kupon.
@@ -260,5 +334,16 @@ Object.assign(SQ, {
   'Scan kupons': 'Skano kupona',
   'Choose pictures': 'Zgjidh foto',
   'one photo or many': 'një foto ose shumë',
+  'Import kupons': 'Importo kupona',
+  'Kupons already read, from a file': 'Kupona të lexuar, nga një skedar',
+  'Pick a kupon file (.json). Each kupon is added with its lines split into categories, like a scanned one. Kupons you already have are skipped.': 'Zgjidh një skedar kuponash (.json). Çdo kupon shtohet me rreshtat e ndarë në kategori, si një kupon i skanuar. Kuponat që i ke tashmë kapërcehen.',
+  'Choose kupon file': 'Zgjidh skedarin e kuponave',
+  'Found {n} kupons': 'U gjetën {n} kupona',
+  'check the date': 'kontrollo datën',
+  'Import {n} kupon': 'Importo {n} kupon',
+  'Import {n} kupons': 'Importo {n} kupona',
+  'Imported {n} kupon. Tap any entry to change it.': 'U importua {n} kupon. Prek çdo shpenzim për ta ndryshuar.',
+  'Imported {n} kupons. Tap any entry to change it.': 'U importuan {n} kupona. Prek çdo shpenzim për ta ndryshuar.',
+  "That file isn't a kupon file.": 'Ky skedar nuk është skedar kuponash.',
   'Changes here are kept. Opening the whole kupon and saving it rebuilds its entries.': 'Ndryshimet këtu ruhen. Nëse hap gjithë kuponin dhe e ruan, shpenzimet e tij krijohen nga e para.',
 });

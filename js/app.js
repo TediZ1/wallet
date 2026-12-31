@@ -5,7 +5,7 @@ import {
   guessCategory, startOfDay, analyseTask, payPeriod, forecastUntil, dueReminders, notificationDigest, remindsFor,
 } from './brain.js';
 import { tr, trn, getLang, setLang, LANGS, formatDate } from './i18n.js';
-import { initKuponUI, scanKupons, openKupon, kuponOf } from './kupon-ui.js';
+import { initKuponUI, scanKupons, openKupon, kuponOf, openKuponImport } from './kupon-ui.js';
 import { budgetStatus, priceTrend, priceAlerts, monthlyCosts, monthSummary, parseCSV, detectColumns, statementRows } from './extras.js';
 
 const DAY = 86400000;
@@ -15,7 +15,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.6.1';
+const APP_VERSION = '0.6.2';
 // The PIN is switched off for now: the app opens straight away. The PIN screens are kept,
 // so setting this back to true brings them back.
 const USE_PIN = false;
@@ -1588,6 +1588,7 @@ function openSettings() {
     <div class="list">
       <button class="row" data-action="budgets"><span class="ico">🎯</span><span class="grow"><b>${tr('Budgets')}</b><small>${Object.keys(state.settings.budgets || {}).length ? trn(Object.keys(state.settings.budgets).length, '{n} category with a limit', '{n} categories with a limit') : tr('Set a monthly limit per category')}</small></span></button>
       <button class="row" data-action="import"><span class="ico">🏦</span><span class="grow"><b>${tr('Import bank statement')}</b><small>${tr('A CSV file from your bank')}</small></span></button>
+      <button class="row" data-action="importKupons"><span class="ico">🧾</span><span class="grow"><b>${tr('Import kupons')}</b><small>${tr('Kupons already read, from a file')}</small></span></button>
     </div>
     <h3>${USE_PIN ? tr('Security & backup') : tr('Backup')}</h3>
     <div class="list">
@@ -1740,6 +1741,7 @@ const actions = {
   installHide: () => { state.settings.installHidden = true; persist(); render(); },
   backupLater: () => { state.settings.backupNudgeUntil = Date.now() + 7 * DAY; persist(); render(); },
   import: openImport,
+  importKupons: () => openKuponImport(),
   task: (el) => openTask(el.dataset.id),
   taskDone: (el) => { const t = state.tasks.find((x) => x.id === el.dataset.id); if (t) markDone(t, Date.now()); },
   bought: (el) => {
