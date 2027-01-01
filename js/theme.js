@@ -16,11 +16,13 @@
   try { window.applyTheme(localStorage.getItem('wallet-theme') || 'system'); } catch (e) {}
 })();
 
-// The test copy (tediz1.github.io/wallet, or a computer) gets its own name, icon and a TEST mark,
-// so it can't be mixed up with the live copy on a phone. Any other address is the live copy.
+// The test copy gets its own name, icon and a TEST mark, so it can't be mixed up with the live
+// copy on a phone. Test copies: tediz1.github.io, a computer (localhost), and Cloudflare branch
+// addresses like main.<project>.pages.dev. The live copy is <project>.pages.dev (or any other address).
 (function () {
   var h = location.hostname;
-  var test = window.WALLET_TEST = h === 'tediz1.github.io' || h === 'localhost' || h === '127.0.0.1' || h === '';
+  var test = window.WALLET_TEST = h === 'tediz1.github.io' || h === 'localhost' || h === '127.0.0.1' || h === '' ||
+    (/\.pages\.dev$/.test(h) && h.split('.').length > 3);
   if (!test) return;
   document.documentElement.dataset.channel = 'test';
   document.title = 'Wallet Test';

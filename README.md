@@ -37,6 +37,6 @@ The scanner files are cached separately (`SCANNER` in `sw.js`); bump that only w
 
 ## Live copy and test copy
 
-- **Test copy:** https://tediz1.github.io/wallet/ (this repository). New versions land here first. It shows a TEST mark, is called "Wallet Test" when installed, and has an icon with a yellow TEST band.
-- **Live copy:** a separate site used for real finances. Any address other than `tediz1.github.io` (or a computer's `localhost`) counts as live and has no TEST mark.
+- **Test copy:** the `main` branch, at https://tediz1.github.io/wallet/ today and later at `main.<project>.pages.dev` on Cloudflare. New versions land here first. It shows a TEST mark, is called "Wallet Test" when installed, and has an icon with a yellow TEST band.
+- **Live copy:** the `live` branch, served by Cloudflare Pages at `<project>.pages.dev`, used for real finances. That address (or any other non-test address) has no TEST mark. A release moves `live` up to `main`.
 - Each copy keeps its own data on the phone. Nothing you type into the app is ever sent to GitHub: this repository only holds the app's code.
