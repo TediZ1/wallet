@@ -17,12 +17,12 @@
 })();
 
 // The test copy gets its own name, icon and a TEST mark, so it can't be mixed up with the live
-// copy on a phone. Test copies: tediz1.github.io, a computer (localhost), and Cloudflare branch
-// addresses like main.<project>.pages.dev. The live copy is <project>.pages.dev (or any other address).
+// copy on a phone. Test copy: tediz1.github.io/wallet/ and a computer (localhost).
+// Live copy: tediz1.github.io/wallet-live/ (or any other address).
 (function () {
   var h = location.hostname;
-  var test = window.WALLET_TEST = h === 'tediz1.github.io' || h === 'localhost' || h === '127.0.0.1' || h === '' ||
-    (/\.pages\.dev$/.test(h) && h.split('.').length > 3);
+  var test = window.WALLET_TEST = h === 'localhost' || h === '127.0.0.1' || h === '' ||
+    (h === 'tediz1.github.io' && !/^\/wallet-live\//.test(location.pathname));
   if (!test) return;
   document.documentElement.dataset.channel = 'test';
   document.title = 'Wallet Test';
