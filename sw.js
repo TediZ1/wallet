@@ -1,6 +1,12 @@
 // Keeps the app working offline and sends reminder notifications. Bump VERSION when files change.
-const VERSION = 'wallet-v0.6.0';
-const SCANNER = 'wallet-scanner-v1'; // the big receipt-reading files, kept across app updates. Bump if vendor/ changes.
+// Cache names start with this copy's address, so a second copy of the app on the same site
+// (for example a live copy next to the test copy) never deletes this one's files, or the other way round.
+const APP_PATH = new URL(self.registration.scope).pathname;
+const VERSION = APP_PATH + 'app-v0.7.1';
+const SCANNER = APP_PATH + 'scanner-v1'; // the big receipt-reading files, kept across app updates. Bump if vendor/ changes.
+const DB_NAME = APP_PATH === '/' || APP_PATH === '/wallet/' ? 'wallet-brain' : 'wallet-brain' + APP_PATH;
+// Names used before 0.7.1, when only one copy existed.
+const OLD = (k) => /^wallet-(v\d|scanner-v)/.test(k);
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/theme.js', 'js/store.js', 'js/brain.js', 'js/dictionary.js', 'js/receipt.js', 'js/extras.js', 'js/i18n.js', 'js/kupon.js', 'js/kupon-ui.js',
@@ -8,6 +14,7 @@ const SHELL = [
   'fonts/figtree-latin-400-normal.woff2', 'fonts/figtree-latin-500-normal.woff2', 'fonts/figtree-latin-600-normal.woff2', 'fonts/figtree-latin-700-normal.woff2',
   'fonts/figtree-latin-ext-400-normal.woff2', 'fonts/figtree-latin-ext-500-normal.woff2', 'fonts/figtree-latin-ext-600-normal.woff2', 'fonts/figtree-latin-ext-700-normal.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+  'manifest-test.webmanifest', 'icons/test-icon-192.png', 'icons/test-icon-512.png', 'icons/test-apple-touch-icon.png',
 ];
 const DAY = 86400000;
 
@@ -17,7 +24,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== SCANNER).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith(APP_PATH) && k !== VERSION && k !== SCANNER) || (OLD(k) && APP_PATH === '/wallet/')).map((k) => caches.delete(k))))
       .then(() => self.registration.navigationPreload?.enable())
       .catch(() => {})
       .then(() => self.clients.claim())
@@ -43,7 +50,7 @@ async function page(e) {
 // App files: answer instantly from the saved copy. A new version is installed in the
 // background by the service worker update and offered with a "Reload" button.
 async function appFile(req) {
-  const hit = await caches.match(req, { ignoreSearch: true });
+  const hit = (await (await caches.open(VERSION)).match(req, { ignoreSearch: true })) || (await (await caches.open(SCANNER)).match(req, { ignoreSearch: true }));
   if (hit) return hit;
   const res = await fetch(req);
   if (res.ok) (await caches.open(VERSION)).put(req, res.clone());
@@ -71,7 +78,7 @@ self.addEventListener('fetch', (e) => {
 // ---- Reminders ----
 function kv(mode, fn) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('wallet-brain', 1);
+    const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => req.result.createObjectStore('kv');
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {

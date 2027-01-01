@@ -34,3 +34,9 @@ learns how often you buy things (cat sand every ~3 weeks, barber every ~5 weeks)
 Deploy: any static host over HTTPS (GitHub Pages). Bump `VERSION` in `sw.js` (and `APP_VERSION`
 in `js/app.js`) on each release; open copies of the app then offer a "Reload" button.
 The scanner files are cached separately (`SCANNER` in `sw.js`); bump that only when `vendor/` changes.
+
+## Live copy and test copy
+
+- **Test copy:** https://tediz1.github.io/wallet/ (this repository). New versions land here first. It shows a TEST mark, is called "Wallet Test" when installed, and has an icon with a yellow TEST band.
+- **Live copy:** a separate site used for real finances. Any address other than `tediz1.github.io` (or a computer's `localhost`) counts as live and has no TEST mark.
+- Each copy keeps its own data on the phone. Nothing you type into the app is ever sent to GitHub: this repository only holds the app's code.
