@@ -531,12 +531,13 @@ header.top { view-transition-name: top; }
 .kupon-tag { display: inline-block; font-size: 0.72rem; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); }
 .kupon-warn { background: color-mix(in srgb, #e0a100 18%, transparent); border-radius: 12px; padding: 10px 12px; font-size: 0.9rem; margin: 10px 0; }
 .kupon-lines { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
-.kupon-line { display: grid; grid-template-columns: 1fr 6em 2.2em; grid-template-areas: "name amt x" "cat how how"; gap: 6px; align-items: center; padding: 10px; border-radius: 14px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.kupon-line { display: grid; grid-template-columns: 1fr 6em 2.2em; grid-template-areas: "name amt x" "cat qty qty" "how how how"; gap: 6px; align-items: center; padding: 10px; border-radius: 14px; background: color-mix(in srgb, var(--text) 5%, transparent); }
 .kupon-line.rest { opacity: 0.85; border: 1px dashed color-mix(in srgb, var(--text) 25%, transparent); background: transparent; }
 .kupon-line .kl-name { grid-area: name; min-width: 0; }
 .kupon-line .kl-amt { grid-area: amt; text-align: right; min-width: 0; }
 .kupon-line .kl-cat { grid-area: cat; min-width: 0; }
 .kupon-line .kl-x { grid-area: x; background: none; border: 0; color: var(--muted); font-size: 1rem; cursor: pointer; padding: 6px; }
+.kupon-line .kl-qty { grid-area: qty; min-width: 0; text-align: right; }
 .kupon-line .kl-how { grid-area: how; text-align: right; line-height: 1.15; color: var(--muted); font-size: 0.72rem; }
 .kupon-line input, .kupon-line select { padding: 8px 10px; border-radius: 10px; font-size: 0.95rem; }
 .kupon-line input[readonly] { background: transparent; border-color: transparent; }
@@ -668,3 +669,8 @@ html[data-channel="test"] body::after {
 /* Entries that may be filed wrongly (0.8.2) */
 .entry-fix { border: 1.5px solid var(--accent); }
 .entry-fix .fix-list { margin-top: 6px; color: var(--muted, inherit); font-variant-numeric: tabular-nums; }
+
+/* Sizes and prices per unit (0.8.0) */
+.qty-row { display: flex; align-items: center; gap: 10px; margin: -4px 0 8px; }
+.qty-row[hidden] { display: none; }
+.qty-row input { flex: 1; min-width: 0; font-size: 15px; padding: 9px 12px; }

@@ -7,12 +7,19 @@ import { CATEGORIES, shownName } from './dictionary.js';
 import { paymentHint, parseFiscalQR, buildKupon, splitByCategory, learnFromKupon, findDuplicate, kuponJudge, categorizeLine } from './kupon.js';
 import { isFuelName, isFuelStation, stationName } from './fuel.js';
 import { mountFuelBox, newFuel, cleanFuel } from './fuel-ui.js';
+import { readQty, parseQtyText, qtyText, unitPrice } from './amounts.js';
 
 let ctx = null;
 export function initKuponUI(c) { ctx = c; }
 
 const st = () => ctx.getState();
 const round = (n) => Math.round(n * 100) / 100;
+// A line's size. Kupons saved before sizes existed have none (undefined): the size read from the
+// name is only offered as a hint, because how many were bought ("2 x 120") wasn't kept.
+const lineQty = (l) => l.qty || null;
+const qtyHint = (l) => (l.qty === undefined && qtyText(readQty(l.name))) || tr('size');
+const UNIT = { kg: 'kg', l: 'litre', pc: 'piece' };
+const perText = (l) => { const q = lineQty(l); const p = unitPrice(l.amount, q); return p ? `${ctx.money(p)} / ${tr(UNIT[q.unit])} · ` : ''; };
 const HOW = { learned: 'you taught me', word: 'from the name', yours: 'like your items', shop: 'from the shop', rest: 'rest', none: 'not sure' };
 
 // ---------- Scanning ----------
@@ -53,6 +60,8 @@ export async function scanKupons(files, done = () => {}) {
 export function openKupon(k, { left = 0, onDone = null } = {}) {
   const state = st();
   k = JSON.parse(JSON.stringify(k));
+  // Imported kupons have counts in their names ("x2"), so their sizes can be read straight away.
+  if (k.importKey) k.lines.forEach((l) => { if (!l.rest && l.qty === undefined) l.qty = readQty(l.name); });
   k.lines.forEach((l) => { if (l.rest && SQ[l.name]) l.name = tr(l.name); });
   const saved = (state.receipts || []).some((r) => r.id === k.id);
   const dup = findDuplicate(state, k);
@@ -120,14 +129,17 @@ export function openKupon(k, { left = 0, onDone = null } = {}) {
           <input class="kl-amt" inputmode="decimal" value="${l.amount ?? ''}" aria-label="${tr('Amount')}" ${l.rest ? 'readonly' : ''}>
           <select class="kl-cat" aria-label="${tr('Category')}">${catOptions(l.cat)}</select>
           ${l.rest ? '<span></span>' : `<button class="kl-x" aria-label="${tr('Remove line')}">✕</button>`}
-          <small class="kl-how">${l.changed ? tr('changed by you') : tr(HOW[l.how] || '')}</small>
+          ${l.rest ? '' : `<input class="kl-qty" value="${ctx.esc(qtyText(lineQty(l)))}" placeholder="${ctx.esc(qtyHint(l))}" aria-label="${tr('Size or weight, e.g. 1 kg, 500 g, 2 l, 6 pcs')}" autocomplete="off">`}
+          <small class="kl-how">${perText(l)}${l.changed ? tr('changed by you') : tr(HOW[l.how] || '')}</small>
         </div>`).join('');
       root.querySelectorAll('.kupon-line').forEach((row) => {
         const l = k.lines[+row.dataset.i];
         row.querySelector('.kl-cat').onchange = (e) => { l.cat = e.target.value; l.changed = true; if (l.rest) k.shopCat = l.cat; row.querySelector('.kl-how').textContent = tr('changed by you'); renderSplit(); };
         if (l.rest) return;
+        row.querySelector('.kl-qty').onchange = (e) => { l.qty = parseQtyText(e.target.value); l.qtyTyped = true; renderLines(); };
         row.querySelector('.kl-name').onchange = (e) => {
           l.name = e.target.value.trim();
+          if (!l.qtyTyped) l.qty = readQty(l.name);
           if (!l.changed) { Object.assign(l, categorizeLine(st(), l.name, k.shopCat)); renderLines(); }
         };
         row.querySelector('.kl-amt').onchange = (e) => { const v = ctx.evalAmount(e.target.value); l.amount = Number.isFinite(v) && v > 0 ? round(v) : 0; renderLines(); };
@@ -211,7 +223,7 @@ function saveKupon(k, { quiet = false } = {}) {
       ...(g === fuelG ? { fuel: cleanFuel({ ...k.fuel, amount: fuelLn && fuelLn.amount < g.amount ? fuelLn.amount : null }) } : {}),
     });
   });
-  const keep = { id: k.id, ...(k.importKey ? { importKey: k.importKey } : {}), iic: k.iic, nipt: k.nipt, merchant: k.merchant, date: k.date, total: k.total, fromQR: k.fromQR, shopCat: k.shopCat, accountId: k.accountId, savedAt: Date.now(), ...(k.fuel ? { fuel: cleanFuel(k.fuel) } : {}), lines: k.lines.map(({ name, amount, cat, how, rest }) => ({ name, amount, cat, how, ...(rest ? { rest } : {}) })) };
+  const keep = { id: k.id, ...(k.importKey ? { importKey: k.importKey } : {}), iic: k.iic, nipt: k.nipt, merchant: k.merchant, date: k.date, total: k.total, fromQR: k.fromQR, shopCat: k.shopCat, accountId: k.accountId, savedAt: Date.now(), ...(k.fuel ? { fuel: cleanFuel(k.fuel) } : {}), lines: k.lines.map(({ name, amount, cat, how, rest, qty }) => ({ name, amount, cat, how, ...(rest ? { rest } : qty === undefined ? {} : { qty }) })) };
   state.receipts = [...state.receipts.filter((r) => r.id !== k.id), keep];
   if (!quiet) { ctx.persist(); ctx.render(); }
   return groups.length;
@@ -257,7 +269,7 @@ export function parseKuponFile(text) {
     total: Number(x.total) || 0,
     pay: x.pay === 'card' || x.pay === 'cash' ? x.pay : null,
     ask: !!x.ask,
-    lines: (x.lines || []).map((l) => ({ name: String(l.name || ''), amount: Math.round(Number(l.amount) * 100) / 100 || 0, cat: CATEGORIES[l.cat] ? l.cat : 'other', how: 'learned' })).filter((l) => l.amount > 0),
+    lines: (x.lines || []).map((l) => ({ name: String(l.name || ''), amount: Math.round(Number(l.amount) * 100) / 100 || 0, cat: CATEGORIES[l.cat] ? l.cat : 'other', how: 'learned', qty: readQty(String(l.name || '')) })).filter((l) => l.amount > 0),
   })).filter((k) => k.key && k.date && k.lines.length);
 }
 

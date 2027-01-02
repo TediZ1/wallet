@@ -12,6 +12,7 @@
 import { norm, suggest } from './brain.js';
 import { parseReceipt, fixNumbers } from './receipt.js';
 import { readFuel } from './fuel.js';
+import { readQty } from './amounts.js';
 
 // ---------- QR code ----------
 // e.g. https://efiskalizimi-app.tatime.gov.al/invoice-check/#/verify?iic=…&tin=L12345678A&crtd=2026-12-03T10:20:30+01:00&ord=12&bu=…&cr=…&sw=…&prc=1250.00
@@ -158,7 +159,10 @@ function cleanName(s) {
     .replace(/^\s*[\d#*.\-]{3,}\s+/, '') // leading article code
     .replace(/^\s*\d{1,2}\s+(?=\p{L})/u, '') // leading row number
     .replace(/(\s+-?\d+(?:[.,]\d+)?)+\s*$/, '') // trailing number columns
-    .replace(/\s+(cop|cope|copë|pc|kg|cop\.)\s*$/i, '') // unit at the end
+    .replace(/\s+(cop|cope|copë|pc|kg|cop\.)\s*$/i, (m, u, at, str) => { // unit at the end, kept when it is a size ("44 cope", "0.5 kg")
+      const before = str.slice(0, at);
+      return /\d\s*$/.test(before) && (/kg/i.test(u) || !/(^|\s)1\s*$/.test(before)) ? m : '';
+    })
     .replace(/[^\p{L}\p{N}%&.,' /-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -166,6 +170,16 @@ function cleanName(s) {
 
 const letters = (s) => (s.match(/\p{L}/gu) || []).length;
 const isNumbersLine = (s) => letters(s.replace(/\b[xX]\b|\b(kg|l|lt|cope|copë|cop|pc|leke|lek|all|eur)\b/gi, '')) <= 1 && /\d/.test(s);
+
+// The quantity in "2 x 80.00" (or "0.750 x 450.00" for something weighed), when it matches the line's amount.
+function countIn(line, amount) {
+  for (const m of String(line || '').matchAll(/(\d+(?:[.,]\d{1,3})?)\s*[x*×]\s*(\d+(?:[.,]\d{1,2})?)/gi)) {
+    const q = parseFloat(m[1].replace(',', '.'));
+    const p = parseFloat(m[2].replace(',', '.'));
+    if (q > 0 && q < 1000 && p > 0 && Math.abs(q * p - amount) <= Math.max(1, amount * 0.01)) return q;
+  }
+  return null;
+}
 
 export function readItems(text, total = null) {
   const lines = text.split('\n').map((l) => fixNumbers(l.trim())).filter(Boolean);
@@ -184,7 +198,7 @@ export function readItems(text, total = null) {
       const a = trailingAmount(body[i]);
       if (a && isNumbersLine(body[i]) && letters(body[i + 1]) >= 3 && !trailingAmount(body[i + 1]) && !META.test(fold(body[i + 1]))) {
         const name = cleanName(body[i + 1]);
-        if (letters(name) >= 3 && a.n > 0 && (total == null || a.n <= total + 0.01)) items.push({ name: name.slice(0, 40), amount: Math.round(a.n * 100) / 100 });
+        if (letters(name) >= 3 && a.n > 0 && (total == null || a.n <= total + 0.01)) items.push({ name: name.slice(0, 40), amount: Math.round(a.n * 100) / 100, count: countIn(body[i], a.n) });
         i++;
       }
     }
@@ -203,16 +217,17 @@ export function readItems(text, total = null) {
     if (/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{1,2}:\d{2}/.test(line)) continue;
     let amt = trailingAmount(line);
     let name = amt ? line.slice(0, amt.at) : line;
+    let qtyLine = line;
     // Name on one line, "qty x price  amount" on the next.
     if ((!amt || letters(cleanName(name)) < 3) && body[i + 1] && isNumbersLine(body[i + 1])) {
       const next = trailingAmount(body[i + 1]);
-      if (next) { amt = next; name = line; i++; }
+      if (next) { amt = next; name = line; qtyLine = body[i + 1]; i++; }
     }
     if (!amt || amt.n <= 0) continue;
     name = cleanName(name);
     if (letters(name) < 3) continue;
     if (total != null && amt.n > total + 0.01) continue;
-    items.push({ name: name.slice(0, 40), amount: Math.round(amt.n * 100) / 100 });
+    items.push({ name: name.slice(0, 40), amount: Math.round(amt.n * 100) / 100, count: countIn(qtyLine, amt.n) });
   }
   return items;
 }
@@ -259,7 +274,7 @@ export function buildKupon(state, { text = '', qr = null } = {}) {
   }
   while (total != null && items.length > 1 && sum(items) > total + 0.01 && sum(items.slice(0, -1)) >= total * 0.5) items = items.slice(0, -1);
   if (total != null && sum(items) > total + 0.01) items = [];
-  k.lines = items.map((it) => ({ ...it, ...categorizeLine(state, it.name, shop.cat) }));
+  k.lines = items.map(({ count, ...it }) => ({ ...it, qty: readQty(it.name, count), ...categorizeLine(state, it.name, shop.cat) }));
   // Litres and price per litre, for a fuel kupon (used only when the shop or a line is fuel).
   k.fuelRead = readFuel(text, total);
   if (total != null) {

@@ -9,6 +9,8 @@ import { initKuponUI, scanKupons, openKupon, kuponOf, openKuponImport, fuelItem 
 import { openKuponCamera } from './camera.js';
 import { isFuelName } from './fuel.js';
 import { initFuelUI, mountFuelBox, newFuel, cleanFuel, carCard, openCar } from './fuel-ui.js';
+import { readQty, parseQtyText, qtyText, unitPrice, baseName } from './amounts.js';
+import { initPricesUI, pricesCard, openPrices, openProduct } from './prices-ui.js';
 import { budgetStatus, priceTrend, priceAlerts, monthlyCosts, monthSummary, monthMoney, parseCSV, detectColumns, statementRows } from './extras.js';
 
 const DAY = 86400000;
@@ -18,7 +20,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.8.2';
+const APP_VERSION = '0.8.3';
 // PIN lock. It is a setting on each device: on by default in the live app, off by default in
 // the test app (window.WALLET_TEST, set in theme.js). Without a PIN the data is still encrypted,
 // with a random key kept on the device, so the app can open by itself.
@@ -100,6 +102,7 @@ initKuponUI({
   getState: () => state, persist, render: () => render(), openSheet, closeSheet, toast, money, esc, uid, cat, activeAccounts, accIcon, buzz, count, toInputDate, fromInputDate, evalAmount,
 });
 initFuelUI({ getState: () => state, persist, render: () => render(), openSheet, toast, money, esc });
+initPricesUI({ getState: () => state, openSheet, money, esc });
 
 // Scan kupons with the app's own camera screen: take one or many in a row, then they are read.
 // "Choose pictures" on that screen picks photos you already have instead.
@@ -1268,6 +1271,7 @@ function insightsView() {
     </div>
     <div class="col-side">
     ${carCard()}
+    ${pricesCard()}
     ${items.length ? `<section class="blk"><h2>${tr('Top things')}</h2><div class="list">${items.map(([id, v]) => { const it = itemById(id); return `<button class="row" data-action="item" data-id="${id}"><span class="ico ${catTone(it?.cat)}">${cat(it?.cat).icon}</span><span class="grow"><b>${esc(nm(it) || '?')}</b><small>${trn(exp.filter((x) => x.itemId === id).length, 'once', '{n} times')}</small></span><span class="amt">${money(v)}</span></button>`; }).join('')}</div></section>` : ''}
     ${(() => { const pa = priceAlerts(state).filter((p) => p.change > 0).slice(0, 5); return pa.length ? `<section class="blk"><h2>${tr('Prices going up')}</h2><div class="list">${pa.map((p) => `<button class="row" data-action="item" data-id="${p.item.id}"><span class="ico ${catTone(p.item.cat)}">${cat(p.item.cat).icon}</span><span class="grow"><b>${esc(nm(p.item))}</b><small>${tr('was {was}, now {now}', { was: money(p.was), now: money(p.now) })}</small></span><span class="pill late">+${Math.round(p.change * 100)}%</span></button>`).join('')}</div></section>` : ''; })()}
     ${(() => { const mc = monthlyCosts(state).slice(0, 8); return mc.length ? `<section class="blk"><h2>${tr('What things really cost')}</h2><div class="list">${mc.map((r) => `<button class="row" data-action="item" data-id="${r.item.id}"><span class="ico ${catTone(r.item.cat)}">${cat(r.item.cat).icon}</span><span class="grow"><b>${esc(nm(r.item))}</b><small>${tr('{amt} a year', { amt: money(r.perYear) })}</small></span><span class="right"><b class="amt">${money(r.perMonth)}</b><small>${tr('a month')}</small></span></button>`).join('')}</div></section>` : ''; })()}
@@ -1386,6 +1390,8 @@ function openEntry(tx = null, preset = {}) {
     sugs: [],
     fuel: tx?.fuel ? { ...tx.fuel } : null, // the Car box: km, litres, full tank, station
     fuelOn: false,
+    qty: tx?.qty || null, // size or weight, e.g. { n: 1, unit: 'kg' }
+    qtyTouched: !!tx?.qty,
   };
   if (!d.accountId) d.accountId = (activeAccounts().find((a) => a.type === 'cash') || activeAccounts()[0])?.id;
   if (!d.toAccountId) d.toAccountId = activeAccounts().find((a) => a.id !== d.accountId)?.id;
@@ -1403,6 +1409,7 @@ function openEntry(tx = null, preset = {}) {
     <div id="sugs" class="chips"></div>
     <div id="newCat"></div>
     <div class="amount-row"><span id="cur" aria-hidden="true"></span><input id="amount" inputmode="decimal" aria-label="${tr('Amount')}" aria-describedby="calc" placeholder="0.00" value="${d.amount ?? ''}"><output id="calc" class="calc"></output></div>
+    <div id="qtyRow" class="qty-row"><input id="qty" autocomplete="off" aria-label="${tr('Size or weight, e.g. 1 kg, 500 g, 2 l, 6 pcs')}" placeholder="${tr('Size or weight (optional), e.g. 1 kg, 6 pcs')}" value="${esc(qtyText(tx?.qty))}"><output id="qtyPer" class="calc"></output></div>
     <div id="carBox" hidden></div>
     <div id="accs"></div>
     <div class="chips" id="dates">
@@ -1472,7 +1479,12 @@ function openEntry(tx = null, preset = {}) {
       }
       if (!fuelish && d.fuelOn) { $('#carBox', root).hidden = true; carBox = null; }
       d.fuelOn = fuelish;
+      $('#qtyRow', root).hidden = d.type !== 'expense' || fuelish;
     };
+    // Size or weight: read from what you typed ("milk 1l 140"), or typed in its own box.
+    const qtyIn = $('#qty', root);
+    const showPer = () => { const p = unitPrice(evalAmount(amount.value), d.qty); $('#qtyPer', root).textContent = p ? `= ${money(p)} / ${tr({ kg: 'kg', l: 'litre', pc: 'piece' }[d.qty.unit])}` : ''; };
+    qtyIn.addEventListener('input', () => { d.qty = parseQtyText(qtyIn.value); d.qtyTouched = qtyIn.value.trim() !== ''; showPer(); });
 
     entry.addEventListener('input', () => {
       const p = parseEntry(state, entry.value);
@@ -1482,6 +1494,7 @@ function openEntry(tx = null, preset = {}) {
       if (p.type === 'income' && d.type !== 'income') { d.type = 'income'; renderSeg(); renderAccs(); }
       d.pickTouched = false;
       if (!d.newCatTouched) d.newCat = null;
+      if (!d.qtyTouched) { d.qty = readQty(entry.value.replace(/\s+\d+(?:[.,]\d+)?\s*$/, '')); qtyIn.value = qtyText(d.qty); showPer(); }
       renderSugs();
     });
     entry.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#save', root).click(); } });
@@ -1491,7 +1504,7 @@ function openEntry(tx = null, preset = {}) {
       const out = $('#calc', root);
       out.textContent = /[+\-*/×x÷]/.test(v.replace(/^-/, '')) && Number.isFinite(evalAmount(v)) ? '= ' + money(evalAmount(v)) : '';
     };
-    amount.addEventListener('input', () => { d.amountTouched = amount.value !== ''; showCalc(); carBox?.refresh(); });
+    amount.addEventListener('input', () => { d.amountTouched = amount.value !== ''; showCalc(); carBox?.refresh(); showPer(); });
     amount.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#save', root).click(); } });
     $$('#seg button', root).forEach((b) => (b.onclick = () => { d.type = b.dataset.t; d.typeTouched = true; d.autoGot = false; d.pickTouched = false; renderSeg(); renderAccs(); renderSugs(); }));
     $$('#dates [data-day]', root).forEach((b) => (b.onclick = () => { d.date = Date.now() - +b.dataset.day * DAY; renderDates(); carBox?.refresh(); }));
@@ -1516,6 +1529,7 @@ function openEntry(tx = null, preset = {}) {
     if (tx) { d.pickTouched = !!tx.itemId; d.pick = tx.itemId ? { ...itemById(tx.itemId), source: 'mine' } : null; amount.value = tx.amount; d.amountTouched = true; d.accountId = tx.accountId; renderAccs(); }
     showCalc();
     renderSugs();
+    showPer();
     if (!tx) setTimeout(() => entry.focus(), 250);
   });
 }
@@ -1529,7 +1543,8 @@ function saveEntry(d, rawText, rawAmount, note) {
   if (d.type === 'transfer') {
     if (d.accountId === d.toAccountId) return toast(tr('Pick two different accounts.'));
   } else {
-    const text = parsed.text;
+    // "milk 1l" is the item "Milk"; the size is kept on the entry.
+    const text = d.type === 'expense' && d.qty && !d.fuelOn ? baseName(parsed.text) || parsed.text : parsed.text;
     let item = null;
     if (d.pick?.id) item = itemById(d.pick.id);
     else if (d.pick) {
@@ -1566,6 +1581,8 @@ function saveEntry(d, rawText, rawAmount, note) {
     const k = kuponOf(tx);
     if (k) k.fuel = { ...tx.fuel };
   } else delete tx.fuel;
+  if (d.type === 'expense' && !d.fuelOn && d.qty) tx.qty = d.qty;
+  else delete tx.qty;
   if (d.id) state.txs = state.txs.map((t) => (t.id === d.id ? tx : t));
   else { state.txs.push(tx); count('added'); }
   buzz(12);
@@ -2191,6 +2208,8 @@ const actions = {
   repeat: (el) => repeatPurchase(el.dataset.id),
   budgets: openBudgets,
   car: () => openCar(),
+  prices: () => openPrices(),
+  product: (el) => openProduct(el.dataset.key),
   summary: (el) => openSummary(+el.dataset.y, +el.dataset.m),
   countStart: () => { state.settings.countStart = state.settings.countStart === false; persist(); render(); },
   monthEnd: (el) => openMonthEnd(+el.dataset.y, +el.dataset.m),
