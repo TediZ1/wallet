@@ -11,6 +11,8 @@ import { isFuelName } from './fuel.js';
 import { initFuelUI, mountFuelBox, newFuel, cleanFuel, carCard, openCar } from './fuel-ui.js';
 import { readQty, parseQtyText, qtyText, unitPrice, baseName } from './amounts.js';
 import { initPricesUI, pricesCard, openPrices, openProduct } from './prices-ui.js';
+import { initBillsUI, billsCard, billActions } from './bills-ui.js';
+import { billItemIds, billsUntil, freeToSpend, unpaidBills } from './bills.js';
 import { budgetStatus, priceTrend, priceAlerts, monthlyCosts, monthSummary, monthMoney, parseCSV, detectColumns, statementRows } from './extras.js';
 
 const DAY = 86400000;
@@ -20,7 +22,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.8.3';
+const APP_VERSION = '0.8.4';
 // PIN lock. It is a setting on each device: on by default in the live app, off by default in
 // the test app (window.WALLET_TEST, set in theme.js). Without a PIN the data is still encrypted,
 // with a random key kept on the device, so the app can open by itself.
@@ -103,6 +105,26 @@ initKuponUI({
 });
 initFuelUI({ getState: () => state, persist, render: () => render(), openSheet, toast, money, esc });
 initPricesUI({ getState: () => state, openSheet, money, esc });
+initBillsUI({
+  getState: () => state, persist, render: () => render(), openSheet, closeSheet, toast, ask, money, esc, uid, cat, activeAccounts, accIcon, buzz, count, evalAmount,
+  itemById: (id) => itemById(id), nm: (o) => nm(o), monthWord: (y, m) => monthWord(y, m),
+  isSheetOpen: () => $('#sheetWrap')?.classList.contains('open'),
+  monthLeft: () => { const d = new Date(); const mm = monthMoney(state, d.getFullYear(), d.getMonth()); return { left: mm.left, show: mm.income > 0 || mm.brought !== 0 || mm.start > 0 }; },
+});
+
+// Regular costs until payday: learned rhythms plus bills still to pay. An item that is a bill
+// is counted from the bill only, so rent is not counted twice.
+function forecastWithBills(end) {
+  const billIds = billItemIds(state);
+  const base = forecastUntil(state, end);
+  const rows = base.rows.filter((r) => !billIds.has(r.c.item.id));
+  for (const b of billsUntil(state, end)) {
+    const item = itemById(b.bill.itemId) || { id: b.bill.itemId, name: b.bill.name, cat: 'bills' };
+    rows.push({ c: { item }, count: 1, cost: b.amount, firstDate: b.due, bill: b.bill });
+  }
+  rows.sort((a, b) => b.cost - a.cost);
+  return { rows, total: rows.reduce((t, r) => t + r.cost, 0) };
+}
 
 // Scan kupons with the app's own camera screen: take one or many in a row, then they are read.
 // "Choose pictures" on that screen picks photos you already have instead.
@@ -470,6 +492,7 @@ function migrate(s) {
   s.receipts ||= [];
   s.kuponBrain ||= { words: {}, shops: {} };
   s.vehicles ||= [];
+  s.bills ||= [];
   return s;
 }
 
@@ -666,11 +689,13 @@ function homeView() {
   const bal = balances();
   const accs = activeAccounts();
   const total = accs.reduce((s, a) => s + bal[a.id], 0);
-  const due = dueReminders(state);
+  const billIds = billItemIds(state);
+  // Bills have their own card, so their items are not repeated under Reminders and Coming up.
+  const due = dueReminders(state).filter((r) => !(r.kind === 'buy' && billIds.has(r.id)));
   const dueIds = new Set(due.map((r) => r.id));
-  const cycles = allCycles(state).filter((c) => c.next && c.daysLeft <= 7 && !dueIds.has(c.item.id)).sort((a, b) => a.daysLeft - b.daysLeft).slice(0, 4);
+  const cycles = allCycles(state).filter((c) => c.next && c.daysLeft <= 7 && !dueIds.has(c.item.id) && !billIds.has(c.item.id)).sort((a, b) => a.daysLeft - b.daysLeft).slice(0, 4);
   const pp = payPeriod(state);
-  const fc = pp ? forecastUntil(state, pp.end) : null;
+  const fc = pp ? forecastWithBills(pp.end) : null;
   const budgets = budgetStatus(state);
   const repeats = quickRepeats();
   const now = new Date();
@@ -684,9 +709,11 @@ function homeView() {
   const mm = monthMoney(state, now.getFullYear(), now.getMonth());
   const showLeft = mm.income > 0 || mm.brought !== 0 || mm.start > 0;
   const daysLeftM = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
+  const ftsp = freeToSpend(mm.left, state, mm.y, mm.m);
   const side = [
     entryFixCard(),
     monthEndCard(),
+    billsCard(),
     showSummary ? `<button class="card summary-cta" data-action="summary" data-y="${lastMonth.getFullYear()}" data-m="${lastMonth.getMonth()}"><span class="big-emoji">🗓️</span><span class="grow"><b>${tr('Your {month} in review', { month: monthWord(lastMonth.getFullYear(), lastMonth.getMonth()) })}</b><small>${tr('Where the money went and what changed')}</small></span><span>›</span></button>` : '',
     installCard(),
     needBackup ? `<div class="card nudge"><span class="grow"><b>${tr('Back up your wallet')}</b><small>${USE_PIN ? tr('Everything lives only on this phone. Save an encrypted copy to Google Drive in two taps.') : tr('Everything lives only on this phone. Save a copy to Google Drive in two taps.')}</small></span><div class="remind-btns"><button class="primary sm" data-action="backup">${tr('Back up')}</button><button class="sm" data-action="backupLater">${tr('Later')}</button></div></div>` : '',
@@ -700,7 +727,8 @@ function homeView() {
         <div class="hero-top"><small>${tr('Total balance')}</small><button class="hero-chip" data-action="openMonth" data-y="${monthStart.getFullYear()}" data-m="${monthStart.getMonth()}">${tr('Spent this month: {amt}', { amt: `<b>${money(spentMonth)}</b>` })} ›</button></div>
         <div class="big-num" data-value="${total}">${money(total)}</div>
         <div class="hero-accs">${accs.map((a) => `<button class="acc" data-action="editAccount" data-id="${a.id}"><span>${accIcon(a)} ${esc(nm(a))}</span><b class="${bal[a.id] < 0 ? 'neg' : ''}">${money(bal[a.id])}</b></button>`).join('')}</div>
-        ${showLeft ? `<button class="hero-link" data-action="openMonth" data-y="${mm.y}" data-m="${mm.m}">${mm.left >= 0 ? tr('Left for {month}: {amt} · about {day} a day ›', { month: monthWord(mm.y, mm.m), amt: `<b>${money(mm.left)}</b>`, day: money(mm.left / daysLeftM) }) : tr('{amt} over for {month} ›', { month: monthWord(mm.y, mm.m), amt: `<b>${money(-mm.left)}</b>` })}</button>` : ''}
+        ${showLeft && ftsp.bills > 0 ? `<button class="hero-link free" data-action="bills">${ftsp.free >= 0 ? tr('Free to spend: {amt} · about {day} a day ›', { amt: `<b>${money(ftsp.free)}</b>`, day: money(ftsp.free / daysLeftM) }) : tr('{amt} over for {month} after bills ›', { month: monthWord(mm.y, mm.m), amt: `<b>${money(-ftsp.free)}</b>` })}<small>${tr('{left} left for {month}, minus {bills} of bills still to pay', { left: money(mm.left), month: monthWord(mm.y, mm.m), bills: money(ftsp.bills) })}</small></button>` : ''}
+        ${showLeft && !(ftsp.bills > 0) ? `<button class="hero-link" data-action="openMonth" data-y="${mm.y}" data-m="${mm.m}">${mm.left >= 0 ? tr('Left for {month}: {amt} · about {day} a day ›', { month: monthWord(mm.y, mm.m), amt: `<b>${money(mm.left)}</b>`, day: money(mm.left / daysLeftM) }) : tr('{amt} over for {month} ›', { month: monthWord(mm.y, mm.m), amt: `<b>${money(-mm.left)}</b>` })}</button>` : ''}
         ${pp ? `<button class="hero-link" data-action="tab" data-tab="cycles">${tr('Payday {when} · regular costs until then ≈ {amt} ›', { when: describeWhen(pp.daysLeft), amt: `<b>${money(fc.total)}</b>` })}</button>` : ''}
       </section>
       <div class="quickbar">
@@ -908,6 +936,10 @@ function monthMoneyCard(m, daysLeft) {
   let foot;
   if (daysLeft) foot = mm.left > 0 ? tr('About {amt} a day for the {n} days left. Whatever is left at the end goes on to {month}.', { amt: `<b>${money(mm.left / daysLeft)}</b>`, n: daysLeft, month: short(nm) }) : mm.left < 0 ? tr('You have spent more than you had for this month. The difference comes out of {month}.', { month: short(nm) }) : '';
   else foot = mm.left > 0 ? (decided === 'saved' ? tr('The rest went on to {month}.', { month: short(nm) }) : tr('This went on to {month}.', { month: short(nm) })) : mm.left < 0 ? tr('This came out of {month}.', { month: short(nm) }) : '';
+  // This month only: bills not paid yet, and what is free to spend after them.
+  const ub = daysLeft ? unpaidBills(state, m.y, m.m) : { total: 0 };
+  const billsLine = ub.total > 0 ? `<button class="mm-bills" data-action="bills"><div class="mm-row"><span>${tr('Bills still to pay')} ›</span><b>${money(-ub.total)}</b></div><div class="mm-row mm-free"><span>${tr('Free to spend')}</span><b class="${mm.left - ub.total < 0 ? 'neg' : ''}">${money(mm.left - ub.total)}</b></div></button>` : '';
+  if (ub.total > 0 && mm.left - ub.total > 0) foot = tr('About {amt} a day for the {n} days left, after bills. Whatever is left at the end goes on to {month}.', { amt: `<b>${money((mm.left - ub.total) / daysLeft)}</b>`, n: daysLeft, month: short(nm) });
   const hint = !mm.income && !mm.brought && !mm.start ? `<p class="muted small">${tr('Log what came in, like your salary (tap ＋, then Got), to see what is left.')}</p>` : '';
   return `<section class="blk"><h2>${tr('Money for this month')}</h2><div class="card mm">
     ${mm.brought ? row(mm.brought > 0 ? tr('Left from {month}', { month: short(pm) }) : tr('Over in {month}', { month: short(pm) }), mm.brought, 'mm-carry') : ''}
@@ -917,6 +949,7 @@ function monthMoneyCard(m, daysLeft) {
     ${mm.saved ? row(mm.saved > 0 ? tr('Put in savings') : tr('Taken from savings'), -mm.saved) : ''}
     <div class="meter mm-meter ${mm.left < 0 ? 'over' : ''}"><i style="width:${used}%"></i></div>
     <div class="mm-left"><span>${mm.left < 0 ? tr('Over by') : daysLeft ? tr('Left to spend') : tr('Left over')}</span><b class="${mm.left < 0 ? 'neg' : ''}">${money(Math.abs(mm.left))}</b></div>
+    ${billsLine}
     ${foot ? `<p class="muted small">${foot}</p>` : ''}${hint}
     ${!mm.countStart && mm.startSum > 0 ? `<button class="sm" data-action="countStart">${tr('Count the {amt} I started with', { amt: money(mm.startSum) })}</button>` : ''}
     ${!daysLeft && mm.left !== 0 && !decided && (mm.income || mm.start || mm.brought) && (mm.left > 0 || mm.hasSavings) ? `<button class="sm" data-action="monthEnd" data-y="${m.y}" data-m="${m.m}">${mm.left > 0 ? tr('Put some in savings') : tr('Cover it from savings')}</button>` : ''}
@@ -961,7 +994,8 @@ function monthEndCard() {
   if (!mm.started || !(mm.income || mm.start || mm.brought) || Math.abs(mm.left) < 1) return '';
   const last = monthWord(pm.y, pm.m);
   const cur = monthWord(now.getFullYear(), now.getMonth());
-  if (mm.left > 0) return `<div class="card nudge month-end"><span class="grow"><b>${tr('{amt} left from {month}', { amt: money(mm.left), month: last })}</b><small>${tr('Well done. Keep it to spend in {month}, or put some of it in savings.', { month: cur })}</small></span><div class="remind-btns"><button class="primary sm" data-action="monthKeep" data-key="${key}">${tr('Keep for {month}', { month: cur })}</button><button class="sm" data-action="monthEnd" data-y="${pm.y}" data-m="${pm.m}">${tr('Put in savings')}</button></div></div>`;
+  const ub = unpaidBills(state, now.getFullYear(), now.getMonth());
+  if (mm.left > 0) return `<div class="card nudge month-end"><span class="grow"><b>${tr('{amt} left from {month}', { amt: money(mm.left), month: last })}</b><small>${tr('Well done. Keep it to spend in {month}, or put some of it in savings.', { month: cur })}${ub.total > 0 ? ' ' + tr('Remember {amt} of bills still to pay in {month}.', { amt: `<b>${money(ub.total)}</b>`, month: cur }) : ''}</small></span><div class="remind-btns"><button class="primary sm" data-action="monthKeep" data-key="${key}">${tr('Keep for {month}', { month: cur })}</button><button class="sm" data-action="monthEnd" data-y="${pm.y}" data-m="${pm.m}">${tr('Put in savings')}</button></div></div>`;
   return `<div class="card nudge month-end over"><span class="grow"><b>${tr('{month} went over by {amt}', { amt: money(-mm.left), month: last })}</b><small>${tr('You spent more than came in. It can come out of {month}, or you can cover it from savings.', { month: cur })}</small></span><div class="remind-btns"><button class="primary sm" data-action="monthKeep" data-key="${key}">${tr('Take from {month}', { month: cur })}</button>${mm.hasSavings ? `<button class="sm" data-action="monthEnd" data-y="${pm.y}" data-m="${pm.m}">${tr('Cover from savings')}</button>` : ''}</div></div>`;
 }
 
@@ -1166,7 +1200,7 @@ function paydayCard() {
   if (!pp) {
     return `<button class="card pay pay-empty" data-action="payday"><b>💸 ${tr('Until your next paycheck')}</b><span class="muted small">${tr('Tell the app when you get paid and it shows what your regular things will cost before then. It can also spot your salary once you log it twice.')}</span><span class="link">${tr('Set my payday')} ›</span></button>`;
   }
-  const fc = forecastUntil(state, pp.end);
+  const fc = forecastWithBills(pp.end);
   const left = pp.income != null ? pp.income - fc.total : null;
   const spentSoFar = state.txs.filter((t) => t.type === 'expense' && t.date >= pp.start).reduce((s, t) => s + t.amount, 0);
   const len = Math.max(1, Math.round((pp.end - pp.start) / DAY));
@@ -2044,6 +2078,7 @@ function openSettings() {
     </div>
     <h3>${tr('Money')}</h3>
     <div class="list">
+      <button class="row" data-action="bills"><span class="ico">💡</span><span class="grow"><b>${tr('Bills')}</b><small>${state.bills?.length ? trn(state.bills.length, '{n} bill, each with its due day', '{n} bills, each with its due day') : tr('Rent, phone, internet, with the day they are due')}</small></span></button>
       <button class="row" data-action="budgets"><span class="ico">🎯</span><span class="grow"><b>${tr('Budgets')}</b><small>${Object.keys(state.settings.budgets || {}).length ? trn(Object.keys(state.settings.budgets).length, '{n} category with a limit', '{n} categories with a limit') : tr('Set a monthly limit per category')}</small></span></button>
       <button class="row" data-action="import"><span class="ico">🏦</span><span class="grow"><b>${tr('Import bank statement')}</b><small>${tr('A CSV file from your bank')}</small></span></button>
       <button class="row" data-action="importKupons"><span class="ico">🧾</span><span class="grow"><b>${tr('Import kupons')}</b><small>${tr('Kupons already read, from a file')}</small></span></button>
@@ -2198,6 +2233,7 @@ function addDemo() {
 
 // ---------- Global actions ----------
 const actions = {
+  ...billActions,
   add: () => openEntry(),
   close: closeSheet,
   editTx: (el) => openEntry(state.txs.find((t) => t.id === el.dataset.id)),

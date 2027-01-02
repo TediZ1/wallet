@@ -674,3 +674,26 @@ html[data-channel="test"] body::after {
 .qty-row { display: flex; align-items: center; gap: 10px; margin: -4px 0 8px; }
 .qty-row[hidden] { display: none; }
 .qty-row input { flex: 1; min-width: 0; font-size: 15px; padding: 9px 12px; }
+
+/* Bills and free to spend (0.8.4) */
+.bill-row { flex-wrap: wrap; gap: 8px 12px; padding: 0; }
+.bill-row .bill-main { display: flex; align-items: center; gap: 12px; flex: 1 1 100%; min-width: 0; padding: 12px 14px 12px; text-align: left; color: inherit; font: inherit; }
+.bill-row .bill-main .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bill-row .bill-btns { display: flex; gap: 8px; align-items: center; justify-content: flex-end; width: 100%; padding: 0 14px 12px 66px; margin-top: -6px; }
+.bill-row .bill-btns .pill { margin-right: auto; }
+.bill-amt { display: flex; flex-direction: column; align-items: flex-end; text-align: right; white-space: nowrap; }
+.bill-amt b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.bill-amt small { color: var(--muted); font-size: 12px; }
+.bill-row .bill-btns .sm:not(.primary) { background: var(--sunk); }
+.bill-row.paid .grow b, .bill-row.skipped .grow b { color: var(--muted); }
+.bill-next { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; color: inherit; font: inherit; }
+.bill-next .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bills-sum { margin-bottom: 14px; }
+.bills-list { margin-bottom: 4px; }
+.hero-link.free small { display: block; margin-top: 3px; font-size: 12.5px; opacity: .78; }
+.mm-bills { display: block; width: 100%; text-align: left; color: inherit; font: inherit; padding: 4px 0 0; margin-top: 6px; border-top: 1px dashed var(--line); }
+.mm-bills .mm-free b { font-size: 17px; }
+.danger-text { color: var(--late); }
+.pill.paid { background: color-mix(in srgb, var(--pos) 14%, transparent); color: var(--pos); }
+.bill-row .bill-btns .sm { white-space: nowrap; }
+.bill-day-hint { display: block; margin: -4px 2px 12px; }
