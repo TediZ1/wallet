@@ -7,6 +7,8 @@ import {
 import { tr, trn, getLang, setLang, LANGS, formatDate } from './i18n.js';
 import { initKuponUI, scanKupons, openKupon, kuponOf, openKuponImport } from './kupon-ui.js';
 import { openKuponCamera } from './camera.js';
+import { isFuelName } from './fuel.js';
+import { initFuelUI, mountFuelBox, newFuel, cleanFuel, carCard, openCar } from './fuel-ui.js';
 import { budgetStatus, priceTrend, priceAlerts, monthlyCosts, monthSummary, parseCSV, detectColumns, statementRows } from './extras.js';
 
 const DAY = 86400000;
@@ -16,7 +18,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.7.6';
+const APP_VERSION = '0.7.9';
 // PIN lock. It is a setting on each device: on by default in the live app, off by default in
 // the test app (window.WALLET_TEST, set in theme.js). Without a PIN the data is still encrypted,
 // with a random key kept on the device, so the app can open by itself.
@@ -89,6 +91,7 @@ function count(key, n = 1) {
 initKuponUI({
   getState: () => state, persist, render: () => render(), openSheet, closeSheet, toast, money, esc, uid, cat, activeAccounts, accIcon, buzz, count, toInputDate, fromInputDate, evalAmount,
 });
+initFuelUI({ getState: () => state, persist, render: () => render(), openSheet, toast, money, esc });
 
 // Scan kupons with the app's own camera screen: take one or many in a row, then they are read.
 // "Choose pictures" on that screen picks photos you already have instead.
@@ -324,6 +327,7 @@ function migrate(s) {
   s.usage ||= { since: Date.now() };
   s.receipts ||= [];
   s.kuponBrain ||= { words: {}, shops: {} };
+  s.vehicles ||= [];
   return s;
 }
 
@@ -989,6 +993,7 @@ function insightsView() {
     ${cats.length ? `<div class="card">${cats.map(([c, v]) => `<div class="bar"><span>${cat(c).icon} ${cat(c).name}</span><b>${money(v)}</b><i style="width:${(v / max) * 100}%"></i></div>`).join('')}</div>` : emptyState('chart', tr('No spending this month'), tr('Once you add expenses, this shows where the money went.'))}</section>
     </div>
     <div class="col-side">
+    ${carCard()}
     ${items.length ? `<section class="blk"><h2>${tr('Top things')}</h2><div class="list">${items.map(([id, v]) => { const it = itemById(id); return `<button class="row" data-action="item" data-id="${id}"><span class="ico ${catTone(it?.cat)}">${cat(it?.cat).icon}</span><span class="grow"><b>${esc(it?.name || '?')}</b><small>${trn(exp.filter((x) => x.itemId === id).length, 'once', '{n} times')}</small></span><span class="amt">${money(v)}</span></button>`; }).join('')}</div></section>` : ''}
     ${(() => { const pa = priceAlerts(state).filter((p) => p.change > 0).slice(0, 5); return pa.length ? `<section class="blk"><h2>${tr('Prices going up')}</h2><div class="list">${pa.map((p) => `<button class="row" data-action="item" data-id="${p.item.id}"><span class="ico ${catTone(p.item.cat)}">${cat(p.item.cat).icon}</span><span class="grow"><b>${esc(p.item.name)}</b><small>${tr('was {was}, now {now}', { was: money(p.was), now: money(p.now) })}</small></span><span class="pill late">+${Math.round(p.change * 100)}%</span></button>`).join('')}</div></section>` : ''; })()}
     ${(() => { const mc = monthlyCosts(state).slice(0, 8); return mc.length ? `<section class="blk"><h2>${tr('What things really cost')}</h2><div class="list">${mc.map((r) => `<button class="row" data-action="item" data-id="${r.item.id}"><span class="ico ${catTone(r.item.cat)}">${cat(r.item.cat).icon}</span><span class="grow"><b>${esc(r.item.name)}</b><small>${tr('{amt} a year', { amt: money(r.perYear) })}</small></span><span class="right"><b class="amt">${money(r.perMonth)}</b><small>${tr('a month')}</small></span></button>`).join('')}</div></section>` : ''; })()}
@@ -1104,6 +1109,8 @@ function openEntry(tx = null, preset = {}) {
     newCat: null,
     note: tx?.note || '',
     sugs: [],
+    fuel: tx?.fuel ? { ...tx.fuel } : null, // the Car box: km, litres, full tank, station
+    fuelOn: false,
   };
   if (!d.accountId) d.accountId = (activeAccounts().find((a) => a.type === 'cash') || activeAccounts()[0])?.id;
   if (!d.toAccountId) d.toAccountId = activeAccounts().find((a) => a.id !== d.accountId)?.id;
@@ -1121,6 +1128,7 @@ function openEntry(tx = null, preset = {}) {
     <div id="sugs" class="chips"></div>
     <div id="newCat"></div>
     <div class="amount-row"><span id="cur" aria-hidden="true"></span><input id="amount" inputmode="decimal" aria-label="${tr('Amount')}" aria-describedby="calc" placeholder="0.00" value="${d.amount ?? ''}"><output id="calc" class="calc"></output></div>
+    <div id="carBox" hidden></div>
     <div id="accs"></div>
     <div class="chips" id="dates">
       <button class="chip" data-day="0">${tr('Today')}</button><button class="chip" data-day="1">${tr('Yesterday')}</button>
@@ -1174,6 +1182,18 @@ function openEntry(tx = null, preset = {}) {
         $$('#newCat [data-cat]', root).forEach((b) => (b.onclick = () => { d.newCat = b.dataset.cat; d.newCatTouched = true; renderSugs(); }));
       } else $('#newCat', root).innerHTML = '';
       if (d.pick?.id && !d.accountTouched) { const ua = usualAccount(state, d.pick.id); if (ua && ua !== d.accountId) { d.accountId = ua; renderAccs(); } }
+      renderCar(parsed.text);
+    };
+    // Fuel: show the Car box (km, litres, full tank, station) when the entry is fuel.
+    let carBox = null;
+    const renderCar = (text) => {
+      const fuelish = d.type === 'expense' && (!!tx?.fuel || isFuelName(d.pick?.name || '') || (d.pick?.aliases || []).some(isFuelName) || (!d.pick && isFuelName(text || '')));
+      if (fuelish && !d.fuelOn) {
+        d.fuel ||= newFuel();
+        carBox = mountFuelBox($('#carBox', root), d.fuel, { getDate: () => d.date, getAmount: () => evalAmount(amount.value), skipId: d.id });
+      }
+      if (!fuelish && d.fuelOn) { $('#carBox', root).hidden = true; carBox = null; }
+      d.fuelOn = fuelish;
     };
 
     entry.addEventListener('input', () => {
@@ -1193,11 +1213,11 @@ function openEntry(tx = null, preset = {}) {
       const out = $('#calc', root);
       out.textContent = /[+\-*/×x÷]/.test(v.replace(/^-/, '')) && Number.isFinite(evalAmount(v)) ? '= ' + money(evalAmount(v)) : '';
     };
-    amount.addEventListener('input', () => { d.amountTouched = amount.value !== ''; showCalc(); });
+    amount.addEventListener('input', () => { d.amountTouched = amount.value !== ''; showCalc(); carBox?.refresh(); });
     amount.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#save', root).click(); } });
     $$('#seg button', root).forEach((b) => (b.onclick = () => { d.type = b.dataset.t; d.pickTouched = false; renderSeg(); renderAccs(); renderSugs(); }));
-    $$('#dates [data-day]', root).forEach((b) => (b.onclick = () => { d.date = Date.now() - +b.dataset.day * DAY; renderDates(); }));
-    $('#date', root).onchange = (e) => { if (e.target.value) { d.date = fromInputDate(e.target.value); renderDates(); } };
+    $$('#dates [data-day]', root).forEach((b) => (b.onclick = () => { d.date = Date.now() - +b.dataset.day * DAY; renderDates(); carBox?.refresh(); }));
+    $('#date', root).onchange = (e) => { if (e.target.value) { d.date = fromInputDate(e.target.value); renderDates(); carBox?.refresh(); } };
 
     // Kupon / receipt: read it and show how it splits into categories.
     $('#scanCam', root).onclick = () => { $('#scanPick', root).hidden = true; cameraKupons(); };
@@ -1249,7 +1269,9 @@ function saveEntry(d, rawText, rawAmount, note) {
     delete item.snoozeUntil;
     state.cycles.forEach((cy) => { if (cy.itemId === item.id) cy.snoozeUntil = 0; });
   }
+  const old = d.id ? state.txs.find((t) => t.id === d.id) : null;
   const tx = {
+    ...(old || {}), // keep links such as the kupon this entry came from
     id: d.id || uid(),
     type: d.type,
     amount: Math.round(amount * 100) / 100,
@@ -1258,8 +1280,14 @@ function saveEntry(d, rawText, rawAmount, note) {
     toAccountId: d.type === 'transfer' ? d.toAccountId : null,
     date: d.date,
     note: d.type === 'transfer' ? (note || parsed.text || '') : note || '',
-    created: d.id ? state.txs.find((t) => t.id === d.id)?.created || Date.now() : Date.now(),
+    created: old?.created || Date.now(),
   };
+  if (d.fuelOn && d.fuel) {
+    tx.fuel = cleanFuel({ ...d.fuel, amount: old?.fuel?.amount && old.amount === tx.amount ? old.fuel.amount : null });
+    // An entry from a fuel kupon: keep the kupon's copy the same, so reopening the kupon doesn't undo it.
+    const k = kuponOf(tx);
+    if (k) k.fuel = { ...tx.fuel };
+  } else delete tx.fuel;
   if (d.id) state.txs = state.txs.map((t) => (t.id === d.id ? tx : t));
   else { state.txs.push(tx); count('added'); }
   buzz(12);
@@ -1880,6 +1908,7 @@ const actions = {
   newRule: () => openRule(),
   repeat: (el) => repeatPurchase(el.dataset.id),
   budgets: openBudgets,
+  car: () => openCar(),
   summary: (el) => openSummary(+el.dataset.y, +el.dataset.m),
   backup: backupNow,
   install: installApp,

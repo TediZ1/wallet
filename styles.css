@@ -620,3 +620,20 @@ html[data-channel="test"] body::after {
 .kcam-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .18s; }
 .kcam.snap .kcam-flash { opacity: .7; transition: none; }
 @media (prefers-reduced-motion: reduce) { .kcam.snap .kcam-flash { opacity: 0; } }
+
+/* Fuel and km (0.7.9) */
+.car-box { background: var(--sunk); border-radius: var(--r-md); padding: 4px 12px 12px; margin-top: 6px; }
+.car-box .kupon-field { margin-top: 8px; }
+.car-box .chips { margin-top: 8px; }
+.car-hint { min-height: 1.2em; margin: 6px 2px 0; }
+.car-card { display: block; width: 100%; text-align: left; color: inherit; font: inherit; }
+.car-card .kv b { text-align: right; }
+.car-more { display: block; color: var(--accent); font-weight: 600; margin-top: 4px; }
+.rhythm.car { grid-template-columns: 1fr 1fr; }
+.station-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.station-row:last-child { border-bottom: 0; }
+.station-row small { display: block; color: var(--muted); font-size: 13px; }
+.station-row .pill { margin-left: 4px; }
+.station-row .grow { flex: 1; min-width: 0; }
+.car-rows .row .grow small { white-space: normal; }
+.car-box input { background: var(--card); }

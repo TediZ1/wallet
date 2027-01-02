@@ -2,14 +2,14 @@
 // Cache names start with this copy's address, so a second copy of the app on the same site
 // (for example a live copy next to the test copy) never deletes this one's files, or the other way round.
 const APP_PATH = new URL(self.registration.scope).pathname;
-const VERSION = APP_PATH + 'app-v0.7.6';
+const VERSION = APP_PATH + 'app-v0.7.9';
 const SCANNER = APP_PATH + 'scanner-v1'; // the big receipt-reading files, kept across app updates. Bump if vendor/ changes.
 const DB_NAME = APP_PATH === '/' || APP_PATH === '/wallet/' ? 'wallet-brain' : 'wallet-brain' + APP_PATH;
 // Names used before 0.7.1, when only one copy existed.
 const OLD = (k) => /^wallet-(v\d|scanner-v)/.test(k);
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/theme.js', 'js/store.js', 'js/brain.js', 'js/dictionary.js', 'js/receipt.js', 'js/extras.js', 'js/i18n.js', 'js/kupon.js', 'js/kupon-ui.js', 'js/camera.js',
+  'js/app.js', 'js/theme.js', 'js/store.js', 'js/brain.js', 'js/dictionary.js', 'js/receipt.js', 'js/extras.js', 'js/i18n.js', 'js/kupon.js', 'js/kupon-ui.js', 'js/camera.js', 'js/fuel.js', 'js/fuel-ui.js',
   'fonts/bricolage-grotesque-latin-wght-normal.woff2', 'fonts/bricolage-grotesque-latin-ext-wght-normal.woff2',
   'fonts/figtree-latin-400-normal.woff2', 'fonts/figtree-latin-500-normal.woff2', 'fonts/figtree-latin-600-normal.woff2', 'fonts/figtree-latin-700-normal.woff2',
   'fonts/figtree-latin-ext-400-normal.woff2', 'fonts/figtree-latin-ext-500-normal.woff2', 'fonts/figtree-latin-ext-600-normal.woff2', 'fonts/figtree-latin-ext-700-normal.woff2',
