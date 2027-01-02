@@ -81,6 +81,7 @@ export const SQ = {
   "Settings": "Cilësimet",
   "Add an expense": "Shto një shpenzim",
   "Sections": "Seksionet",
+  "See all": "Shiko të gjitha",
   "Total balance": "Gjendja totale",
   "Spent this month: {amt}": "Shpenzuar këtë muaj: {amt}",
   "Payday {when} · regular costs until then ≈ {amt} ›": "Rroga {when} · kostot e rregullta deri atëherë ≈ {amt} ›",
