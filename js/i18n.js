@@ -44,6 +44,17 @@ export function tr(s, vars) {
 export const trn = (n, one, many, vars = {}) => tr(n === 1 ? one : many, { n, ...vars });
 
 export const SQ = {
+  "All months": "Të gjithë muajt",
+  "Show all months": "Shfaq të gjithë muajt",
+  "Choose a month": "Zgjidh një muaj",
+  "Choose another month": "Zgjidh një muaj tjetër",
+  "Previous year": "Viti i kaluar",
+  "Next year": "Viti tjetër",
+  "{amt} spent": "{amt} të shpenzuara",
+  "Nothing spent": "Asgjë e shpenzuar",
+  "This month": "Ky muaj",
+  "Nothing in {month}": "Asgjë në {month}",
+  "No entries were added for this month.": "Nuk ka asnjë shënim për këtë muaj.",
   "Today": "Sot",
   "Yesterday": "Dje",
   "OK": "OK",
