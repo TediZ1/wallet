@@ -15,7 +15,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.6.0';
+const APP_VERSION = '0.7.0';
 // The PIN is switched off for now: the app opens straight away. The PIN screens are kept,
 // so setting this back to true brings them back.
 const USE_PIN = false;
@@ -169,6 +169,9 @@ const ICONS = {
   lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  receipt: '<path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path d="M9 8h6M9 11.5h6M9 15h3"/>',
+  pen: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  wallet: '<path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H18a2 2 0 0 1 2 2v1.5h-4.5a2.5 2.5 0 0 0 0 5H20V16a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 15.5z"/><circle cx="15.8" cy="12" r=".9" fill="currentColor"/>',
 };
 const icon = (n) => `<svg viewBox="0 0 24 24" class="i" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;
 const catTone = (id) => `tone-${CATEGORIES[id] ? id : 'other'}`;
@@ -217,7 +220,7 @@ function pinPad({ title, subtitle = '', onDone, extra = '' }) {
   let digits = '';
   const root = $('#app');
   root.innerHTML = `<div class="lock">
-    <div class="logo">👛</div>
+    <div class="logo">${icon('wallet')}</div>
     <h1>${title}</h1>
     <p class="muted" id="pinMsg">${subtitle}</p>
     <div class="dots" role="img" aria-label="${tr('{n} of 6 digits entered', { n: 0 })}">${'<i></i>'.repeat(6)}</div>
@@ -323,7 +326,7 @@ function showOnboarding() {
     return 'EUR';
   })();
   $('#app').innerHTML = `<div class="onboard">
-    <div class="logo">👛</div>
+    <div class="logo">${icon('wallet')}</div>
     ${langSwitch()}
     <h1>${tr('Your wallet with a brain')}</h1>
     <p class="muted">${tr("Type what you spent, like <b>sand 12</b>. It figures out what it was, and over time it learns how often you buy things, so you know what's coming up.")}</p>
@@ -377,19 +380,35 @@ function startApp() {
   document.onkeydown = null;
   if (!ui.counted) { count('opens'); ui.counted = true; }
   window.applyTheme?.(state.settings.theme);
+  const tabs = [['home', 'tab|Home'], ['history', 'History'], ['cycles', 'Cycles'], ['insights', 'Insights']];
+  const tabBtn = ([k, n]) => `<button data-tab="${k}">${icon(k)}<span>${tr(n)}</span></button>`;
   $('#app').innerHTML = `
     <a class="skip" href="#view">${tr('Skip to content')}</a>
-    <header class="top"><h1 id="title">Wallet</h1>
-      <div class="actions">${USE_PIN ? `<button data-action="lock" aria-label="${tr('Lock the app')}">${icon('lock')}</button>` : ''}<button data-action="settings" aria-label="${tr('Settings')}">${icon('gear')}</button></div>
-    </header>
-    <main id="view" tabindex="-1"></main>
-    <button class="fab" data-action="add" aria-label="${tr('Add an expense')}">${icon('plus')}</button>
+    <div class="shell">
+      <aside class="side">
+        <div class="brand"><span class="brand-mark">${icon('wallet')}</span><b>Wallet</b></div>
+        <button class="primary side-add" data-action="add">${icon('plus')}<span>${tr('Add an expense')}</span></button>
+        <button class="side-scan" data-action="scanKupons">${icon('receipt')}<span>${tr('Scan kupons')}</span></button>
+        <nav class="side-nav" aria-label="${tr('Sections')}">${tabs.map(tabBtn).join('')}</nav>
+        <div class="side-foot">
+          <button data-action="settings">${icon('gear')}<span>${tr('Settings')}</span></button>
+          ${USE_PIN ? `<button data-action="lock">${icon('lock')}<span>${tr('Lock the app')}</span></button>` : ''}
+        </div>
+      </aside>
+      <div class="page">
+        <header class="top"><h1 id="title">Wallet</h1>
+          <div class="actions">${USE_PIN ? `<button data-action="lock" aria-label="${tr('Lock the app')}">${icon('lock')}</button>` : ''}<button data-action="settings" aria-label="${tr('Settings')}">${icon('gear')}</button></div>
+        </header>
+        <main id="view" tabindex="-1"></main>
+      </div>
+    </div>
     <nav class="tabs" aria-label="${tr('Sections')}">
-      ${[['home', 'Home'], ['history', 'History'], ['cycles', 'Cycles'], ['insights', 'Insights']]
-        .map(([k, n]) => `<button data-tab="${k}">${icon(k)}<span>${tr(n === 'Home' ? 'tab|Home' : n)}</span></button>`).join('')}
+      ${tabs.slice(0, 2).map(tabBtn).join('')}
+      <button class="tab-add" data-action="add" aria-label="${tr('Add an expense')}"><span class="tab-add-btn">${icon('plus')}</span></button>
+      ${tabs.slice(2).map(tabBtn).join('')}
     </nav>
     <div id="sheetWrap" class="sheet-wrap" aria-hidden="true"><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"></div></div>`;
-  $$('.tabs button').forEach((b) => (b.onclick = () => goTab(b.dataset.tab)));
+  $$('.tabs [data-tab], .side [data-tab]').forEach((b) => (b.onclick = () => goTab(b.dataset.tab)));
   $('#sheetWrap').addEventListener('click', (e) => { if (e.target.id === 'sheetWrap') closeSheet(); });
   sheetGestures();
   ui.countUp = true;
@@ -413,7 +432,7 @@ function goTab(tab) {
 
 function render() {
   if (!state) return;
-  $$('.tabs button').forEach((b) => {
+  $$('.tabs [data-tab], .side [data-tab]').forEach((b) => {
     const on = b.dataset.tab === ui.tab;
     b.classList.toggle('on', on);
     if (on) b.setAttribute('aria-current', 'page');
@@ -471,26 +490,34 @@ function homeView() {
   const recent = [...state.txs].sort((a, b) => b.date - a.date || b.created - a.created).slice(0, 8);
   const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
   const spentMonth = state.txs.filter((t) => t.type === 'expense' && t.date >= monthStart.getTime()).reduce((s, t) => s + t.amount, 0);
-  return `
-    <section class="hero">
-      <small>${tr('Total balance')}</small>
-      <div class="big-num" data-value="${total}">${money(total)}</div>
-      <small>${tr('Spent this month: {amt}', { amt: `<b>${money(spentMonth)}</b>` })}</small>
-      ${pp ? `<button class="hero-link" data-action="tab" data-tab="cycles">${tr('Payday {when} · regular costs until then ≈ {amt} ›', { when: describeWhen(pp.daysLeft), amt: `<b>${money(fc.total)}</b>` })}</button>` : ''}
-    </section>
-    <div class="accounts">${accs.map((a) => `<button class="acc" data-action="editAccount" data-id="${a.id}"><span>${accIcon(a)} ${esc(a.name)}</span><b class="${bal[a.id] < 0 ? 'neg' : ''}">${money(bal[a.id])}</b></button>`).join('')}</div>
-    <button class="quick" data-action="add"><span>✏️</span> ${tr('What did you spend?')} <i>${tr('e.g. sand 12')}</i></button>
-    <button class="quick kupon-quick" data-action="scanKupons"><span>🧾</span> ${tr('Scan kupons')} <i>${tr('one photo or many')}</i></button>
-    ${repeats.length ? `<div class="repeat"><small>${tr('Again')}</small><div class="chips scroll">${repeats.map((r) => `<button class="chip rep" data-action="repeat" data-id="${r.item.id}">${cat(r.item.cat).icon} ${esc(r.item.name)} <b>${money(r.amount)}</b></button>`).join('')}</div></div>` : ''}
-    ${showSummary ? `<button class="card summary-cta" data-action="summary" data-y="${lastMonth.getFullYear()}" data-m="${lastMonth.getMonth()}"><span class="big-emoji">🗓️</span><span class="grow"><b>${tr('Your {month} in review', { month: monthName(lastMonth.getFullYear(), lastMonth.getMonth(), { month: 'long' }) })}</b><small>${tr('Where the money went and what changed')}</small></span><span>›</span></button>` : ''}
-    ${installCard()}
-    ${needBackup ? `<div class="card nudge"><span class="grow"><b>${tr('Back up your wallet')}</b><small>${tr('Everything lives only on this phone. Save an encrypted copy to Google Drive in two taps.')}</small></span><div class="remind-btns"><button class="primary sm" data-action="backup">${tr('Back up')}</button><button class="sm" data-action="backupLater">${tr('Later')}</button></div></div>` : ''}
-    ${due.length ? `<h2>${tr('Reminders')}</h2><div class="reminders">${due.map(reminderCard).join('')}</div>` : ''}
-    ${budgets.length ? `<h2>${tr('Budgets this month')}</h2><button class="card budgets" data-action="budgets">${budgets.map(budgetRow).join('')}</button>` : ''}
-    ${cycles.length ? `<h2>${tr('Coming up')}</h2><div class="list">${cycles.map(cycleRow).join('')}</div>` : ''}
-    <h2>${tr('Recent')}</h2>
-    ${recent.length ? `<div class="list">${recent.map(txRow).join('')}</div>` : emptyState('wallet', tr('Your wallet is empty'), tr('Tap <b>＋</b> and type something like <b>coffee 2</b>. The app works out the rest.'), `<div class="empty-btns"><button class="primary sm" data-action="add">${tr('Add an expense')}</button><button class="sm" data-action="demo">${tr('Try sample data')}</button></div>`)}
-  `;
+  const side = [
+    showSummary ? `<button class="card summary-cta" data-action="summary" data-y="${lastMonth.getFullYear()}" data-m="${lastMonth.getMonth()}"><span class="big-emoji">🗓️</span><span class="grow"><b>${tr('Your {month} in review', { month: monthName(lastMonth.getFullYear(), lastMonth.getMonth(), { month: 'long' }) })}</b><small>${tr('Where the money went and what changed')}</small></span><span>›</span></button>` : '',
+    installCard(),
+    needBackup ? `<div class="card nudge"><span class="grow"><b>${tr('Back up your wallet')}</b><small>${tr('Everything lives only on this phone. Save an encrypted copy to Google Drive in two taps.')}</small></span><div class="remind-btns"><button class="primary sm" data-action="backup">${tr('Back up')}</button><button class="sm" data-action="backupLater">${tr('Later')}</button></div></div>` : '',
+    due.length ? `<section class="blk"><h2>${tr('Reminders')}</h2><div class="reminders">${due.map(reminderCard).join('')}</div></section>` : '',
+    budgets.length ? `<section class="blk"><h2>${tr('Budgets this month')}</h2><button class="card budgets" data-action="budgets">${budgets.map(budgetRow).join('')}</button></section>` : '',
+    cycles.length ? `<section class="blk"><h2>${tr('Coming up')}</h2><div class="list">${cycles.map(cycleRow).join('')}</div></section>` : '',
+  ].filter((x) => x.trim()).join('');
+  return `<div class="cols home">
+    <div class="col-main">
+      <section class="hero">
+        <div class="hero-top"><small>${tr('Total balance')}</small><small class="hero-chip">${tr('Spent this month: {amt}', { amt: `<b>${money(spentMonth)}</b>` })}</small></div>
+        <div class="big-num" data-value="${total}">${money(total)}</div>
+        <div class="hero-accs">${accs.map((a) => `<button class="acc" data-action="editAccount" data-id="${a.id}"><span>${accIcon(a)} ${esc(a.name)}</span><b class="${bal[a.id] < 0 ? 'neg' : ''}">${money(bal[a.id])}</b></button>`).join('')}</div>
+        ${pp ? `<button class="hero-link" data-action="tab" data-tab="cycles">${tr('Payday {when} · regular costs until then ≈ {amt} ›', { when: describeWhen(pp.daysLeft), amt: `<b>${money(fc.total)}</b>` })}</button>` : ''}
+      </section>
+      <div class="quickbar">
+        <button class="qb-add" data-action="add">${icon('pen')}<span class="qb-text"><b>${tr('What did you spend?')}</b><i>${tr('e.g. sand 12')}</i></span></button>
+        <button class="qb-scan" data-action="scanKupons" title="${tr('one photo or many')}">${icon('receipt')}<span>${tr('Scan kupons')}</span></button>
+      </div>
+      ${repeats.length ? `<div class="repeat"><small>${tr('Again')}</small><div class="chips scroll">${repeats.map((r) => `<button class="chip rep" data-action="repeat" data-id="${r.item.id}">${cat(r.item.cat).icon} ${esc(r.item.name)} <b>${money(r.amount)}</b></button>`).join('')}</div></div>` : ''}
+      <section class="blk recent">
+        <div class="blk-head"><h2>${tr('Recent')}</h2>${recent.length ? `<button class="link" data-action="tab" data-tab="history">${tr('See all')} ›</button>` : ''}</div>
+        ${recent.length ? `<div class="list">${recent.map(txRow).join('')}</div>` : emptyState('wallet', tr('Your wallet is empty'), tr('Tap <b>＋</b> and type something like <b>coffee 2</b>. The app works out the rest.'), `<div class="empty-btns"><button class="primary sm" data-action="add">${tr('Add an expense')}</button><button class="sm" data-action="demo">${tr('Try sample data')}</button></div>`)}
+      </section>
+    </div>
+    ${side ? `<div class="col-side">${side}</div>` : ''}
+  </div>`;
 }
 
 // ---------- History ----------
@@ -794,21 +821,25 @@ function cyclesView() {
   const irregular = all.filter((c) => c.status === 'irregular' && !c.every);
   const monthly = active.reduce((s, c) => s + (c.perMonth || 0), 0);
   const tasks = state.tasks.filter((t) => t.active !== false).map((t) => analyseTask(state, t)).sort((a, b) => a.daysLeft - b.daysLeft);
-  return `
+  return `<div class="cols">
+    <div class="col-main">
     <section class="hero small">
       <small>${tr('Your regular things cost about')}</small>
       <div class="big-num">${money(monthly)}<span class="unit"> / ${tr('month')}</span></div>
       <small>${trn(active.length, '{n} rhythm found', '{n} rhythms found')}</small>
     </section>
     ${paydayCard()}
-    <h2>${tr('Your rules')}</h2>
+    </div>
+    <div class="col-side">
+    <section class="blk"><h2>${tr('Your rules')}</h2>
     ${tasks.length ? `<div class="list">${tasks.map(taskRow).join('')}</div>` : ''}
-    <button class="quick" data-action="newRule"><span>➕</span> ${tr('Add a rule')} <i>${tr('e.g. change cat sand every 8 days')}</i></button>
-    <h2>${tr('Habits & cycles')}</h2>
-    ${active.length ? `<div class="list">${active.map(cycleRow).join('')}</div>` : emptyState('cycle', tr('No rhythms yet'), tr('When you buy the same thing 3 times, the app works out how often it happens.'), state.txs.length ? '' : `<div class="empty-btns"><button class="sm" data-action="demo">${tr('Try sample data')}</button></div>`)}
-    ${learning.length ? `<h2>${tr('Learning')}</h2><p class="muted small">${tr('Bought twice. One more time and the app will know the rhythm.')}</p><div class="list">${learning.map((c) => `<button class="row" data-action="item" data-id="${c.item.id}"><span class="ico ${catTone(c.item.cat)}">${cat(c.item.cat).icon}</span><span class="grow"><b>${esc(c.item.name)}</b><small>${tr('last {when}', { when: dayLabel(c.last).toLowerCase() })}</small></span></button>`).join('')}</div>` : ''}
-    ${irregular.length ? `<h2>${tr('No clear rhythm')}</h2><div class="list">${irregular.map((c) => `<button class="row" data-action="item" data-id="${c.item.id}"><span class="ico ${catTone(c.item.cat)}">${cat(c.item.cat).icon}</span><span class="grow"><b>${esc(c.item.name)}</b><small>${tr('{n} times · on and off', { n: c.visits })}</small></span><span class="amt">${money(c.total)}</span></button>`).join('')}</div>` : ''}
-  `;
+    <button class="quick" data-action="newRule"><span>➕</span> ${tr('Add a rule')} <i>${tr('e.g. change cat sand every 8 days')}</i></button></section>
+    <section class="blk"><h2>${tr('Habits & cycles')}</h2>
+    ${active.length ? `<div class="list">${active.map(cycleRow).join('')}</div>` : emptyState('cycle', tr('No rhythms yet'), tr('When you buy the same thing 3 times, the app works out how often it happens.'), state.txs.length ? '' : `<div class="empty-btns"><button class="sm" data-action="demo">${tr('Try sample data')}</button></div>`)}</section>
+    ${learning.length ? `<section class="blk"><h2>${tr('Learning')}</h2><p class="muted small">${tr('Bought twice. One more time and the app will know the rhythm.')}</p><div class="list">${learning.map((c) => `<button class="row" data-action="item" data-id="${c.item.id}"><span class="ico ${catTone(c.item.cat)}">${cat(c.item.cat).icon}</span><span class="grow"><b>${esc(c.item.name)}</b><small>${tr('last {when}', { when: dayLabel(c.last).toLowerCase() })}</small></span></button>`).join('')}</div></section>` : ''}
+    ${irregular.length ? `<section class="blk"><h2>${tr('No clear rhythm')}</h2><div class="list">${irregular.map((c) => `<button class="row" data-action="item" data-id="${c.item.id}"><span class="ico ${catTone(c.item.cat)}">${cat(c.item.cat).icon}</span><span class="grow"><b>${esc(c.item.name)}</b><small>${tr('{n} times · on and off', { n: c.visits })}</small></span><span class="amt">${money(c.total)}</span></button>`).join('')}</div></section>` : ''}
+    </div>
+  </div>`;
 }
 
 // ---------- Insights ----------
@@ -844,22 +875,25 @@ function insightsView() {
   const diff = prev ? ((spent - prev) / prev) * 100 : null;
   return `
     <div class="month-nav"><button data-action="month" data-d="-1" aria-label="${tr('Previous month')}">‹</button><b>${monthName(m.y, m.m)}</b><button data-action="month" data-d="1" aria-label="${tr('Next month')}" ${isNow ? 'disabled' : ''}>›</button></div>
-    <div class="stats">
+    <div class="kpis">
       <div class="stat"><small>${tr('Spent')}</small><b>${money(spent)}</b>${diff != null ? `<small class="${diff > 0 ? 'neg' : 'pos'}">${diff > 0 ? '▲' : '▼'} ${tr(isNowM ? '{pct}% vs same days last month' : '{pct}% vs last month', { pct: Math.abs(diff).toFixed(0) })}</small>` : ''}</div>
       <div class="stat"><small>${tr('Came in')}</small><b>${money(income)}</b><small>${tr('per day spent {amt}', { amt: money(spent / Math.max(1, daysIn)) })}</small></div>
-    </div>
-    <div class="insight-actions">
       <button class="card cta" data-action="summary" data-y="${m.y}" data-m="${m.m}"><span class="big-emoji">🗓️</span><b>${tr('Month in review')}</b><small>${tr('tips and changes')}</small></button>
       <button class="card cta" data-action="budgets"><span class="big-emoji">🎯</span><b>${tr('Budgets')}</b><small>${Object.keys(state.settings.budgets || {}).length ? tr('{n} set', { n: Object.keys(state.settings.budgets).length }) : tr('set limits')}</small></button>
     </div>
-    ${exp.length ? `<h2>${tr('Day by day')}</h2>${dayChart(exp, m, isNow ? now.getDate() : null)}` : ''}
-    <h2>${tr('Where it went')}</h2>
-    ${cats.length ? `<div class="card">${cats.map(([c, v]) => `<div class="bar"><span>${cat(c).icon} ${cat(c).name}</span><b>${money(v)}</b><i style="width:${(v / max) * 100}%"></i></div>`).join('')}</div>` : emptyState('chart', tr('No spending this month'), tr('Once you add expenses, this shows where the money went.'))}
-    ${items.length ? `<h2>${tr('Top things')}</h2><div class="list">${items.map(([id, v]) => { const it = itemById(id); return `<button class="row" data-action="item" data-id="${id}"><span class="ico ${catTone(it?.cat)}">${cat(it?.cat).icon}</span><span class="grow"><b>${esc(it?.name || '?')}</b><small>${trn(exp.filter((x) => x.itemId === id).length, 'once', '{n} times')}</small></span><span class="amt">${money(v)}</span></button>`; }).join('')}</div>` : ''}
-    ${(() => { const pa = priceAlerts(state).filter((p) => p.change > 0).slice(0, 5); return pa.length ? `<h2>${tr('Prices going up')}</h2><div class="list">${pa.map((p) => `<button class="row" data-action="item" data-id="${p.item.id}"><span class="ico ${catTone(p.item.cat)}">${cat(p.item.cat).icon}</span><span class="grow"><b>${esc(p.item.name)}</b><small>${tr('was {was}, now {now}', { was: money(p.was), now: money(p.now) })}</small></span><span class="pill late">+${Math.round(p.change * 100)}%</span></button>`).join('')}</div>` : ''; })()}
-    ${(() => { const mc = monthlyCosts(state).slice(0, 8); return mc.length ? `<h2>${tr('What things really cost')}</h2><div class="list">${mc.map((r) => `<button class="row" data-action="item" data-id="${r.item.id}"><span class="ico ${catTone(r.item.cat)}">${cat(r.item.cat).icon}</span><span class="grow"><b>${esc(r.item.name)}</b><small>${tr('{amt} a year', { amt: money(r.perYear) })}</small></span><span class="right"><b class="amt">${money(r.perMonth)}</b><small>${tr('a month')}</small></span></button>`).join('')}</div>` : ''; })()}
-    ${Object.keys(byAcc).length ? `<h2>${tr('Paid with')}</h2><div class="card">${Object.entries(byAcc).map(([id, v]) => `<div class="kv"><span>${accIcon(accById(id))} ${esc(accById(id)?.name || '?')}</span><b>${money(v)}</b></div>`).join('')}</div>` : ''}
-  `;
+    <div class="cols">
+    <div class="col-main">
+    ${exp.length ? `<section class="blk"><h2>${tr('Day by day')}</h2>${dayChart(exp, m, isNow ? now.getDate() : null)}</section>` : ''}
+    <section class="blk"><h2>${tr('Where it went')}</h2>
+    ${cats.length ? `<div class="card">${cats.map(([c, v]) => `<div class="bar"><span>${cat(c).icon} ${cat(c).name}</span><b>${money(v)}</b><i style="width:${(v / max) * 100}%"></i></div>`).join('')}</div>` : emptyState('chart', tr('No spending this month'), tr('Once you add expenses, this shows where the money went.'))}</section>
+    </div>
+    <div class="col-side">
+    ${items.length ? `<section class="blk"><h2>${tr('Top things')}</h2><div class="list">${items.map(([id, v]) => { const it = itemById(id); return `<button class="row" data-action="item" data-id="${id}"><span class="ico ${catTone(it?.cat)}">${cat(it?.cat).icon}</span><span class="grow"><b>${esc(it?.name || '?')}</b><small>${trn(exp.filter((x) => x.itemId === id).length, 'once', '{n} times')}</small></span><span class="amt">${money(v)}</span></button>`; }).join('')}</div></section>` : ''}
+    ${(() => { const pa = priceAlerts(state).filter((p) => p.change > 0).slice(0, 5); return pa.length ? `<section class="blk"><h2>${tr('Prices going up')}</h2><div class="list">${pa.map((p) => `<button class="row" data-action="item" data-id="${p.item.id}"><span class="ico ${catTone(p.item.cat)}">${cat(p.item.cat).icon}</span><span class="grow"><b>${esc(p.item.name)}</b><small>${tr('was {was}, now {now}', { was: money(p.was), now: money(p.now) })}</small></span><span class="pill late">+${Math.round(p.change * 100)}%</span></button>`).join('')}</div></section>` : ''; })()}
+    ${(() => { const mc = monthlyCosts(state).slice(0, 8); return mc.length ? `<section class="blk"><h2>${tr('What things really cost')}</h2><div class="list">${mc.map((r) => `<button class="row" data-action="item" data-id="${r.item.id}"><span class="ico ${catTone(r.item.cat)}">${cat(r.item.cat).icon}</span><span class="grow"><b>${esc(r.item.name)}</b><small>${tr('{amt} a year', { amt: money(r.perYear) })}</small></span><span class="right"><b class="amt">${money(r.perMonth)}</b><small>${tr('a month')}</small></span></button>`).join('')}</div></section>` : ''; })()}
+    ${Object.keys(byAcc).length ? `<section class="blk"><h2>${tr('Paid with')}</h2><div class="card">${Object.entries(byAcc).map(([id, v]) => `<div class="kv"><span>${accIcon(accById(id))} ${esc(accById(id)?.name || '?')}</span><b>${money(v)}</b></div>`).join('')}</div></section>` : ''}
+    </div>
+  </div>`;
 }
 
 // Spending per day for the month, with a dashed line for the daily average.
@@ -897,7 +931,7 @@ function openSheet(html, onMount) {
   sheet.style.transform = '';
   wrap.classList.add('open');
   wrap.removeAttribute('aria-hidden');
-  $$('#view, header.top, .tabs, .fab').forEach((el) => el.setAttribute('inert', ''));
+  $$('#view, header.top, .tabs, .side').forEach((el) => el.setAttribute('inert', ''));
   document.body.classList.add('noscroll');
   onMount && onMount(sheet);
   // Move keyboard focus into the sheet (unless something inside already took it).
@@ -909,7 +943,7 @@ function closeSheet() {
   const wasOpen = wrap.classList.contains('open');
   wrap.classList.remove('open');
   wrap.setAttribute('aria-hidden', 'true');
-  $$('#view, header.top, .tabs, .fab').forEach((el) => el.removeAttribute('inert'));
+  $$('#view, header.top, .tabs, .side').forEach((el) => el.removeAttribute('inert'));
   document.body.classList.remove('noscroll');
   ui.sheet = null;
   if (wasOpen && ui.lastFocus?.isConnected) ui.lastFocus.focus({ preventScroll: true });
