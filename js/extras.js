@@ -1,6 +1,7 @@
 // Budgets, price tracking, the month summary and bank statement import.
 import { allCycles, analyseItem, startOfDay, suggest, norm } from './brain.js';
 import { tr } from './i18n.js';
+import { shownName } from './dictionary.js';
 
 const DAY = 86400000;
 const monthRange = (y, m) => [new Date(y, m, 1).getTime(), new Date(y, m + 1, 1).getTime()];
@@ -61,7 +62,8 @@ export function monthMoney(state, y, m) {
   const target = new Date(y, m, 1).getTime();
   // Money already in the accounts when tracking began can count as the first month's start.
   const startSum = state.accounts.filter((a) => !sav.has(a.id) && !a.archived).reduce((s, a) => s + (a.start || 0), 0);
-  const countStart = !!state.settings.countStart;
+  // Counted unless you said not to: the money was really there, so leaving it out made months look overspent.
+  const countStart = state.settings.countStart !== false;
   let brought = countStart ? startSum : 0;
   const zero = { income: 0, spent: 0, saved: 0 };
   if (first != null) {
@@ -165,7 +167,7 @@ export function monthSummary(state, y, m, catName = (c) => c) {
     if (limit > 0 && v > limit) tips.push({ icon: '⚠️', text: tr('{cat} went over its budget.', { cat: catName(cat) }), amount: v - limit });
   }
   const pa = priceAlerts(state).filter((p) => p.change > 0)[0];
-  if (pa) tips.push({ icon: '🏷️', text: tr('{what} costs {pct}% more than it used to.', { what: pa.item.name, pct: Math.round(pa.change * 100) }), amount: pa.now - pa.was });
+  if (pa) tips.push({ icon: '🏷️', text: tr('{what} costs {pct}% more than it used to.', { what: shownName(pa.item.name), pct: Math.round(pa.change * 100) }), amount: pa.now - pa.was });
   const small = exp.filter((t) => t.amount < 5);
   if (small.length >= 15) tips.push({ icon: '☕', text: `${small.length} small purchases under 5 added up.`, amount: sum(small.map((t) => t.amount)) });
   return { y, m, from, to, spent, prev, income, saved: income - spent, catRows, topItems, biggest, perDay: spent / days, count: exp.length, tips: tips.slice(0, 3) };

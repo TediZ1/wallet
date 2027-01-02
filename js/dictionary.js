@@ -1,7 +1,7 @@
 // Built-in knowledge: categories and common things people buy.
 // The app starts from this list and then learns your own words on top of it.
 
-import { tr } from './i18n.js';
+import { tr, SQ, getLang } from './i18n.js';
 
 export const CATEGORIES = {
   groceries: { name: 'Groceries', icon: '🛒' },
@@ -39,6 +39,12 @@ const RAW = [
   ['Toiletries', 'care', 'shampoo, toothpaste, soap, deodorant, razor, toiletries, shampo, paste dhembesh, sapun, sampon, fogkrém, szappan, dezodor, drogéria, dm, rossmann'],
   ['Groceries', 'groceries', 'groceries, grocery, supermarket, market, food, lidl, aldi, spar, conad, carrefour, tesco, kaufland, coop, eurospin, rewe, edeka, ushqime, market, supermarket, pazar, big market, neptun, élelmiszer, bevásárlás, közért, penny, auchan, cba, abc'],
   ['Bread', 'groceries', 'bread, bakery, pane, buke, buke, bukë, furre, furrë, kenyér, pékség, pékáru, kifli'],
+  ['Milk', 'groceries', 'milk, qumësht, qumesht, qumshti, qumështi, tej'],
+  ['Cheese', 'groceries', 'cheese, djathë, djathe, djathi, gjizë, gjize, sajt, túró'],
+  ['Eggs', 'groceries', 'eggs, egg, vezë, veze, vezët, vezet, tojás, tojas'],
+  ['Sugar', 'groceries', 'sugar, sheqer, sheqeri, cukor'],
+  ['Meat', 'groceries', 'meat, mish, mishi, mish pule, pulë, pule, hus, csirke, sertés, marha'],
+  ['Fruit and vegetables', 'groceries', 'fruit, vegetables, veg, fruta, perime, zarzavate, domate, patate, molla, banane, gyümölcs, zöldség'],
   ['Water', 'groceries', 'water bottles, bottled water, water pack, ujë, uje, shishe uji, ásványvíz, víz'],
   ['Coffee', 'coffee', 'coffee, cafe, espresso, cappuccino, latte, kafe, caffe, kafe, kafja, bar kafe, makiato, espreso, kávé, kávézó, presszó'],
   ['Snacks', 'coffee', 'snack, snacks, chips, chocolate, sweets, çokollatë, cokollate, ëmbëlsira, nasi, csoki, csokoládé, édesség'],
@@ -79,3 +85,23 @@ export const DICTIONARY = RAW.map(([name, cat, aliases]) => ({
   cat,
   aliases: aliases.split(',').map((s) => s.trim()).filter(Boolean),
 }));
+
+// Names the app itself gave (accounts, categories, built-in things) follow the app language
+// when shown, even if the wallet was started in the other language. Your own names stay as typed.
+// Only the screen changes: what is stored is left as it is.
+let builtinEN = null, builtinSQ = null;
+const low = (x) => String(x || '').trim().toLowerCase();
+export function shownName(name) {
+  if (!name) return name || '';
+  if (!builtinEN) {
+    const en = [...RAW.map((r) => r[0]),
+      'Groceries', 'Pets', 'Personal care', 'Transport', 'Eating out', 'Coffee & snacks', 'Home', 'Bills', 'Health', 'Shopping', 'Fun', 'Subscriptions', 'Baby & kids', 'Gifts', 'Habits', 'Income', 'Other',
+      'Cash', 'Card', 'Bank', 'Savings', 'Kupon', 'Something'];
+    builtinEN = new Map(en.filter((e) => SQ[e]).map((e) => [low(e), e]));
+    builtinSQ = new Map([...builtinEN.values()].map((e) => [low(SQ[e]), e]));
+  }
+  const k = low(name);
+  const en = builtinEN.get(k) || builtinSQ.get(k);
+  if (!en) return name;
+  return getLang() === 'sq' ? SQ[en] : en;
+}
