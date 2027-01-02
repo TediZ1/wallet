@@ -36,16 +36,19 @@ export function parseFiscalQR(raw) {
 // Word starts, without accents. A receipt word matches when it starts with one of these
 // (receipts shorten words, e.g. "QUMESHT" or "QUM.").
 const WORDS = {
-  groceries: 'qumesht qumsht djath gjiz kos jogurt salc ajk gjalp margarin vaj ulli buk bagel miell oriz makaron spaget sheqer kripe veze vez mish pule pulë fileto vic derr qengj sallam proshut suxhuk mortadel wurst peshk ton sardel domat kastravec patate qepe hudher spec sallat marul karot lakra spinaq kungull molle mollë dardh banan portokall mandarin limon rrush kiwi shalqi pjeshk qershi fruta perime fasule thjerr misr uje uje leng lengje juice coca cola fanta sprite pepsi schweppes ivi lajthi bajame arra mjalt reçel recel kafe lavazza nescafe caj ketchup majonez mustard uthull erza piper ushqim food milk cheese butter yogurt bread rice pasta sugar salt oil chicken meat beef pork fish tomato potato onion garlic apple banana orange lemon fruit veg water egg flour tej sajt tojas kenyer rizs teszta cukor olaj csirke hus hal paradicsom burgonya krumpli hagyma alma banan gyumolcs zoldseg viz udito joghurt kifli zsemle tejfol turo felvagott',
-  coffee: 'cokollat çokollat biskot cips chips kroasan croissant pastic embelsir ëmbëlsir akullore gelato snickers mars twix kinder milka oreo bounty waffer wafer kek tort sweet candy snack choc csoki edesseg espres makiato macchiato kapuc cappuc latte americano frappe caffe',
+  groceries: 'ajthiza selita qafshtama rugove tepelena glina lajthiza san benedetto fshatce oriz scotti divella barilla ola cirio mutti teuta ponti parmareggio formaggini aceto hurme medjool sode qumesht qumsht djath gjiz kos jogurt salc ajk gjalp margarin vaj ulli buk bagel miell oriz makaron spaget sheqer kripe veze vez mish pule pulë fileto vic derr qengj sallam proshut suxhuk mortadel wurst peshk ton sardel domat kastravec patate qepe hudher spec sallat marul karot lakra spinaq kungull molle mollë dardh banan portokall mandarin limon rrush kiwi shalqi pjeshk qershi fruta perime fasule thjerr misr uje uje leng lengje juice coca cola fanta sprite pepsi schweppes ivi lajthi bajame arra mjalt reçel recel kafe lavazza nescafe caj ketchup majonez mustard uthull erza piper ushqim food milk cheese butter yogurt bread rice pasta sugar salt oil chicken meat beef pork fish tomato potato onion garlic apple banana orange lemon fruit veg water egg flour tej sajt tojas kenyer rizs teszta cukor olaj csirke hus hal paradicsom burgonya krumpli hagyma alma banan gyumolcs zoldseg viz udito joghurt kifli zsemle tejfol turo felvagott',
+  coffee: 'mister tom kimbo lavazza capsul kapsul nespresso nutella raffaello kinder ferrero bueno knoppers leibniz lorenz bake rolls crax eti campiello balocco midi gocciole bastoncini profiterol zupe zup ekmek sfoliat trilece cokollat çokollat biskot cips chips kroasan croissant pastic embelsir ëmbëlsir akullore gelato snickers mars twix kinder milka oreo bounty waffer wafer kek tort sweet candy snack choc csoki edesseg espres makiato macchiato kapuc cappuc latte americano frappe caffe',
   eating: 'pica pizza byrek burek sufllaq gyros hamburg burger sandwi sanduic tost panin kebab qofte gatim pjat menu porcion petull lunch dinner restoran',
   habits: 'birr birra vere verë raki uisk whisk vodk xhin gin rum liker cigar duhan marlboro winston camel chesterfield rothmans iqos heets terea peroni heineken korca stella amstel beer wine sor bor palinka cigaretta dohany',
-  care: 'shampo sapun paste furc deodor parfum krem kozmet pelen pampers brisk gillette nivea dove colgate signal vaselin makeup rimel shampoo soap toothpaste razor sampon fogkrem szappan dezodor',
-  home: 'detergj zbardh ace ariel persil fairy dixan omo letr higjen pecet qese thes llamb bateri sfung shtupe furce wc domestos cleaner tissue napkin bag mososzer mosogato',
-  health: 'ilac ilaç paracet ibupro vitamin aspirin tablet sirop pomad antibiot medic farmac gyogyszer',
-  transport: 'naft benzin karburant diesel dizel eurodiesel lpg lavazh parking parkim bilet',
-  pets: 'whiskas felix pedigree friskies purina rere mace qen kafsh macskaeledel kutya',
-  shopping: 'bluz pantallon kepuc këpuc xhinse fustan xhaket bize corap çorap rroba veshj shirt jeans shoes sock karikues kabllo kufje',
+  care: 'milmil everyday fazzoletti shampo sapun paste furc deodor parfum krem kozmet pelen pampers brisk gillette nivea dove colgate signal vaselin makeup rimel shampoo soap toothpaste razor sampon fogkrem szappan dezodor',
+  home: 'svelto semana ammorbident amorbident perwoll domol alouette topa cuki carta forno alumin foil garb shporte basket qirinj detergj zbardh ace ariel persil fairy dixan omo letr higjen pecet qese thes llamb bateri sfung shtupe furce wc domestos cleaner tissue napkin bag mososzer mosogato',
+  health: 'radiograf eko analiz vizit nacl fresenius ilac ilaç paracet ibupro vitamin aspirin tablet sirop pomad antibiot medic farmac gyogyszer',
+  transport: 'fuelsave u power upower naft benzin karburant diesel dizel eurodiesel lpg lavazh parking parkim bilet',
+  pets: 'whiskas felix pedigree friskies purina rere mace qen kafsh macskaeledel kutya catsan oasy vitakraft winston litter',
+  kids: 'babydream bebe baby pampers pelen windeln huggies plasmon mustela chicco abena bies cuco alete hipp aptamil humana lodra lodër loder toy trickel tricikl paw patrol kinderzahn erste zahne waterwipes wipes',
+  gifts: 'peme bredh zbukurim babagjysh krishtlindj christmas dhurat gift',
+  bills: 'arketim rimbushje',
+  shopping: 'kepuce femrash shapka cante çante umbrella automatikschirm bluz pantallon kepuc këpuc xhinse fustan xhaket bize corap çorap rroba veshj shirt jeans shoes sock karikues kabllo kufje',
 };
 const WORD_LIST = Object.entries(WORDS).flatMap(([cat, s]) => s.split(/\s+/).filter(Boolean).map((w) => [norm(w), cat]));
 
@@ -54,6 +57,14 @@ const SHOPS = [
   [/(super ?market|minimarket|market|marketi|spar|conad|carrefour|big market|eco market|euromax|lidl|aldi|tesco|penny|auchan|kaufland|coop|ushqimor|dyqan|fruta|perime|mishtore|kasap)/, 'groceries'],
   [/(\bbar\b|kafe|cafe|caffe|coffee|pastic|embelsir|akullore|gelat|furr|bakery|kavez|presszo|cukraszda)/, 'coffee'],
   [/(restoran|restaurant|pizzeri|piceri|fast food|sufllaq|grill|zgara|taverna|bistro|etterem|gyors)/, 'eating'],
+  [/(rossmann|drogeri|\bdm\b)/, 'care'],
+  [/(one albania|vodafone|telekom|\bone\b|oshee|ukt|ujesjelles|digitalb|tring|abcom)/, 'bills'],
+  [/(parking|parkim)/, 'transport'],
+  [/(tuttocapsule|capsule)/, 'coffee'],
+  [/(jysk|sinsay|pepco)/, 'home'],
+  [/(lc waikiki|hysa group|ring center|zara|bershka|terranova)/, 'shopping'],
+  [/(medical|mjek|klinik|poliklinik|spital|laborator)/, 'health'],
+  [/(lifemed|pet ?shop)/, 'pets'],
   [/(farmaci|pharma|apotek|gyogyszer|patika|klinik|spital|laborator)/, 'health'],
   [/(karburant|petrol|kastrati|eurogas|\bip\b|tamoil|\beni\b|\bmol\b|shell|omv|benzin)/, 'transport'],
   [/(parfum|kozmet|beauty|berber|parukeri|salon|drogeri|rossmann|\bdm\b)/, 'care'],
@@ -95,11 +106,14 @@ export function categorizeLine(state, name, shopCat = null) {
   const votes = {};
   toks.forEach((t, i) => {
     if (t.length < 3) return;
+    const seen = new Set(); // one vote per word and category
     for (const [w, cat] of WORD_LIST) {
-      if (w.length < 3) continue;
+      if (w.length < 3 || seen.has(cat)) continue;
       const hit = t === w || (w.length >= 3 && t.startsWith(w)) || (t.length >= 4 && w.startsWith(t));
       // Earlier words in the line usually say what it is ("LENG MOLLE" is juice, not apples).
-      if (hit) votes[cat] = (votes[cat] || 0) + (i === 0 ? 3 : 2) + (t === w ? 1 : 0);
+      // A dish name (sufllaqe, pica, byrek) says more than its ingredients (mish, pule).
+      if (hit) seen.add(cat);
+      if (hit) votes[cat] = (votes[cat] || 0) + ((i === 0 ? 3 : 2) + (t === w ? 1 : 0)) * (cat === 'eating' ? 2 : 1);
     }
   });
   // Coffee bought in a supermarket is groceries; coffee at a bar is coffee.
@@ -118,9 +132,10 @@ export function categorizeLine(state, name, shopCat = null) {
 
 // ---------- Item lines ----------
 const fold = (s) => norm(s);
-const STOP = /(total|totali|shuma|gjithsej|per te paguar|per pagese|vlera totale|grand|osszesen|fizetendo)/;
+const STOP = /(total|totali|shuma|gjithsej|per te paguar|per t ?u paguar|^paguar|per pagese|vlera totale|grand|osszesen|fizetendo)/;
 const META = /(nipt|nuis|nivf|nslf|\bnif\b|tel\b|telefon|adres|rruga|lagj|tirane|tirana|durres|kupon|fature|fatur|operator|kasier|arka|\bkodi\b|\bora\b|\bdata\b|artikull|pershkrim|sasia|cmimi|njesi|vlera|tvsh|vat|tax|baza|monedha|kursi|menyra|pagesa|para ne dore|kesh|cash|karte|kartel|kusur|kthim|faleminderit|thank|www|http|nr\b|numri|biznes|subjekt|shpk|sh p k|software|prodhues|zbritje|ulje|discount|mbetja|change|paid|paguar)/;
 const UNIT = /^(l|kg|g|gr|ml|cl|m|cm|pc|cope|cop|lt|x)$/i;
+const DISCOUNT = /^(ulje|zbritje|discount|kedvezmeny|sconto)/;
 
 // The amount at the end of a line, or null. A tax letter (A, B…) after it is allowed, units (1 L) are not.
 function trailingAmount(line) {
@@ -138,24 +153,51 @@ function trailingAmount(line) {
 function cleanName(s) {
   return s
     .replace(/\s\d+(?:[.,]\d+)?\s*[x*×]\s*\d+(?:[.,]\d+)?.*$/i, '') // " 2 x 50.00 …"
+    .replace(/^\s*\d+(?:[.,]\d+)?\s*[x*×]\s*\d+(?:[.,]\d+)?\s+/i, '') // leading "1 x 80.00 " (Rossmann style)
     .replace(/^\s*[\d#*.\-]{3,}\s+/, '') // leading article code
+    .replace(/^\s*\d{1,2}\s+(?=\p{L})/u, '') // leading row number
     .replace(/(\s+-?\d+(?:[.,]\d+)?)+\s*$/, '') // trailing number columns
+    .replace(/\s+(cop|cope|copë|pc|kg|cop\.)\s*$/i, '') // unit at the end
     .replace(/[^\p{L}\p{N}%&.,' /-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 const letters = (s) => (s.match(/\p{L}/gu) || []).length;
-const isNumbersLine = (s) => letters(s.replace(/\b[xX]\b|\b(kg|l|lt|cope|copë|pc|leke|lek|all|eur)\b/gi, '')) <= 1 && /\d/.test(s);
+const isNumbersLine = (s) => letters(s.replace(/\b[xX]\b|\b(kg|l|lt|cope|copë|cop|pc|leke|lek|all|eur)\b/gi, '')) <= 1 && /\d/.test(s);
 
 export function readItems(text, total = null) {
   const lines = text.split('\n').map((l) => fixNumbers(l.trim())).filter(Boolean);
-  const stopAt = lines.findIndex((l, i) => i > 2 && STOP.test(fold(l)) && !/subtotal|nentotal/.test(fold(l)));
-  const body = lines.slice(0, stopAt > 0 ? stopAt : lines.length);
+  const HEAD = /(artikull|pershkrim|sasi\w* cmim|description|megnevezes)/;
+  const stopAt = lines.findIndex((l, i) => i > 2 && STOP.test(fold(l)) && !HEAD.test(fold(l)) && !/subtotal|nentotal/.test(fold(l)));
+  let body = lines.slice(0, stopAt > 0 ? stopAt : lines.length);
+  // Items start after the column titles ("Artikull", "Sasi Cmim ... Vlere"), when they can be found.
+  const heads = body.map((l, i) => (HEAD.test(fold(l)) ? i : -1)).filter((i) => i >= 0);
+  // Some printers put the quantity line first and the name under it (title "Sasia ... Vlefta" above "Artikulli").
+  const numFirst = heads.length >= 2 && /sasi/.test(fold(body[heads[0]])) && /artikull/.test(fold(body[heads[heads.length - 1]]));
+  if (heads.length) body = body.slice(heads[heads.length - 1] + 1);
+  else body = body.slice(Math.min(2, body.length));
   const items = [];
+  if (numFirst) {
+    for (let i = 0; i + 1 < body.length; i++) {
+      const a = trailingAmount(body[i]);
+      if (a && isNumbersLine(body[i]) && letters(body[i + 1]) >= 3 && !trailingAmount(body[i + 1]) && !META.test(fold(body[i + 1]))) {
+        const name = cleanName(body[i + 1]);
+        if (letters(name) >= 3 && a.n > 0 && (total == null || a.n <= total + 0.01)) items.push({ name: name.slice(0, 40), amount: Math.round(a.n * 100) / 100 });
+        i++;
+      }
+    }
+    if (items.length) return items;
+  }
   for (let i = 0; i < body.length; i++) {
     const line = body[i];
     const f = fold(line);
+    // "ULJE PER ART. 10%  -8.00": a discount on the line above.
+    if (DISCOUNT.test(f)) {
+      const d = trailingAmount(line) || (body[i + 1] && isNumbersLine(body[i + 1]) ? trailingAmount(body[i + 1]) : null);
+      if (d && items.length && Math.abs(d.n) < items[items.length - 1].amount) items[items.length - 1].amount = Math.round((items[items.length - 1].amount - Math.abs(d.n)) * 100) / 100;
+      continue;
+    }
     if (letters(line) < 3 || META.test(f)) continue;
     if (/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{1,2}:\d{2}/.test(line)) continue;
     let amt = trailingAmount(line);
@@ -208,6 +250,12 @@ export function buildKupon(state, { text = '', qr = null } = {}) {
   k.shopCat = shop.cat;
   let items = readItems(text, total);
   // When the lines add up to more than the total, the last ones are often misreads: trim them.
+  // When the lines add up to more than the total, one line is often a misread: drop the one that makes it add up.
+  if (total != null && sum(items) > total + 0.01) {
+    const extra = Math.round((sum(items) - total) * 100) / 100;
+    const j = items.findIndex((it) => Math.abs(it.amount - extra) < 0.02);
+    if (j >= 0) items = items.filter((_, i) => i !== j);
+  }
   while (total != null && items.length > 1 && sum(items) > total + 0.01 && sum(items.slice(0, -1)) >= total * 0.5) items = items.slice(0, -1);
   if (total != null && sum(items) > total + 0.01) items = [];
   k.lines = items.map((it) => ({ ...it, ...categorizeLine(state, it.name, shop.cat) }));
@@ -269,4 +317,12 @@ export function kuponJudge() {
   const good = (text, qrText) => score(text, qrText) >= 1000;
   good.score = score;
   return good;
+}
+
+// Cash or card, from the kupon's "Menyra e pageses" (way of paying) line.
+export function paymentHint(text) {
+  const f = norm(text);
+  if (/\b(karte|kartele|kartela|card|krediti|debit|visa|mastercard|pos union)\b/.test(f)) return 'card';
+  if (/\b(cash|kesh|para ne dore|me para ne dore|keszpenz)\b/.test(f)) return 'cash';
+  return null;
 }

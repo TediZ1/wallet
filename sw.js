@@ -1,5 +1,5 @@
 // Keeps the app working offline and sends reminder notifications. Bump VERSION when files change.
-const VERSION = 'wallet-v0.7.0';
+const VERSION = 'wallet-v0.7.2';
 const SCANNER = 'wallet-scanner-v1'; // the big receipt-reading files, kept across app updates. Bump if vendor/ changes.
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
