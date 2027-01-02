@@ -607,6 +607,18 @@ html[data-channel="test"] body::after {
 .cols .pay { margin-top: 0; }
 .onboard .card, .onboard .primary.big { max-width: 480px; }
 
+/* Pattern lock: 9 dots to connect with one finger. */
+.pattern { width: min(280px, 78vw); height: auto; aspect-ratio: 1; margin: 18px 0 20px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pattern .dot { fill: var(--muted); transition: r .12s, fill .12s; }
+.pattern .dot.on { fill: var(--accent); r: 12; }
+.pattern .hit { fill: transparent; }
+.pattern polyline, .pattern line { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; opacity: .55; pointer-events: none; }
+.pattern.bad .dot.on { fill: var(--late); }
+.pattern.bad polyline { stroke: var(--late); }
+.pattern.shake { animation: shake .35s; }
+.lock-pick { display: flex; flex-direction: column; gap: 8px; }
+.lock-pick button { padding: 13px 14px; border-radius: 14px; background: var(--sunk); font-weight: 650; text-align: left; }
+.lock-pick button:active { background: var(--accent-soft); }
 /* ---------- Kupon camera ---------- */
 .kcam { position: fixed; inset: 0; z-index: 200; background: #000; color: #fff; display: flex; flex-direction: column; }
 .kcam-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
