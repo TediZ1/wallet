@@ -166,6 +166,16 @@ export function parseEntry(state, raw) {
   let type = null;
   if (/^\+/.test(s)) { type = 'income'; s = s.slice(1); }
   let amount = null;
+  // A little sum typed in the main box, like "kafe 100+50": add it up (150), don't keep only the last number.
+  const sumM = s.match(/(\d+(?:[.,]\d{1,2})?)((?:\s*\+\s*\d+(?:[.,]\d{1,2})?)+)(?![\d\p{L}])/u);
+  if (sumM) {
+    const total = sumM[0].split('+').reduce((t, x) => t + parseFloat(x.trim().replace(',', '.')), 0);
+    if (Number.isFinite(total)) {
+      s = (s.slice(0, sumM.index) + ' ' + s.slice(sumM.index + sumM[0].length)).trim();
+      const rest = parseEntry(state, s);
+      return { ...rest, amount: Math.round(total * 100) / 100, type };
+    }
+  }
   const numRe = /(?:€|\$|£|lek|all|eur|huf)?\s*(\d{1,3}(?:[ .]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:€|\$|£|lekë|leke|lek|eur|ft|huf)?(?![\p{L}])/giu;
   const matches = [...s.matchAll(numRe)];
   if (matches.length) {

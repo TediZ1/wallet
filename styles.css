@@ -549,7 +549,8 @@ header.top { view-transition-name: top; }
 /* Test copy: a small TEST mark in the corner so it is never mistaken for the live wallet. */
 html[data-channel="test"] body::after {
   content: 'TEST'; position: fixed; z-index: 9999; pointer-events: none;
-  top: calc(env(safe-area-inset-top, 0px) + 4px); right: 6px;
+  /* top centre, where nothing can be tapped (the Settings button sits top right on phones) */
+  top: calc(env(safe-area-inset-top, 0px) + 4px); left: 50%; transform: translateX(-50%);
   padding: 2px 7px; border-radius: 6px; font: 700 11px/1.4 system-ui, sans-serif; letter-spacing: .08em;
   background: #e8a317; color: #1d1c20; opacity: .92;
 }
@@ -664,6 +665,10 @@ html[data-channel="test"] body::after {
 .station-row .grow { flex: 1; min-width: 0; }
 .car-rows .row .grow small { white-space: normal; }
 .car-box input { background: var(--card); }
+
+/* Entries that may be filed wrongly (0.8.2) */
+.entry-fix { border: 1.5px solid var(--accent); }
+.entry-fix .fix-list { margin-top: 6px; color: var(--muted, inherit); font-variant-numeric: tabular-nums; }
 
 /* Sizes and prices per unit (0.8.0) */
 .qty-row { display: flex; align-items: center; gap: 10px; margin: -4px 0 8px; }

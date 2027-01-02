@@ -3,7 +3,7 @@
 // entries: you can edit or delete them like any other, or reopen the whole kupon.
 import { SQ, tr, trn, formatDate } from './i18n.js';
 import { norm } from './brain.js';
-import { CATEGORIES } from './dictionary.js';
+import { CATEGORIES, shownName } from './dictionary.js';
 import { paymentHint, parseFiscalQR, buildKupon, splitByCategory, learnFromKupon, findDuplicate, kuponJudge, categorizeLine } from './kupon.js';
 import { isFuelName, isFuelStation, stationName } from './fuel.js';
 import { mountFuelBox, newFuel, cleanFuel } from './fuel-ui.js';
@@ -107,7 +107,7 @@ export function openKupon(k, { left = 0, onDone = null } = {}) {
       } else k.lines = lines;
     };
     const renderAccs = () => {
-      $('#kAccs').innerHTML = ctx.activeAccounts().map((a) => `<button class="chip ${k.accountId === a.id ? 'on' : ''}" data-acc="${a.id}">${ctx.accIcon(a)} ${ctx.esc(a.name)}</button>`).join('');
+      $('#kAccs').innerHTML = ctx.activeAccounts().map((a) => `<button class="chip ${k.accountId === a.id ? 'on' : ''}" data-acc="${a.id}">${ctx.accIcon(a)} ${ctx.esc(shownName(a.name))}</button>`).join('');
       root.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = () => { k.accountId = b.dataset.acc; renderAccs(); }));
     };
     const renderSplit = () => {
@@ -207,7 +207,8 @@ function saveKupon(k, { quiet = false } = {}) {
   const fuelLn = k.lines.find((l) => !l.rest && isFuelName(l.name));
   const fuelG = k.fuel ? groups.find((g) => fuelLn && g.cat === fuelLn.cat) || groups.find((g) => g.cat === 'transport') || groups[0] : null;
   groups.forEach((g, i) => {
-    const item = categoryItem(g.cat);
+    // The fuel goes under the same "Fuel" item as a typed refuel, so both count as one thing.
+    const item = g === fuelG && g.cat === 'transport' ? fuelItem() : categoryItem(g.cat);
     const names = g.names.length ? ': ' + g.names.slice(0, 4).join(', ').toLowerCase() + (g.names.length > 4 ? '…' : '') : '';
     state.txs.push({
       id: old[i]?.id || ctx.uid(),
@@ -236,6 +237,17 @@ function categoryItem(cat) {
   let item = state.items.find((i) => i.kuponCat === cat) || state.items.find((i) => i.cat === cat && names.includes(norm(i.name)));
   if (!item) {
     item = { id: ctx.uid(), name: c.name, cat, aliases: [], kuponCat: cat };
+    state.items.push(item);
+  }
+  return item;
+}
+
+// The item refuels are filed under: the one you already use for fuel, or a new "Fuel".
+export function fuelItem() {
+  const state = st();
+  let item = state.items.find((i) => i.cat === 'transport' && !i.kuponCat && isFuelName(i.name));
+  if (!item) {
+    item = { id: ctx.uid(), name: tr('Fuel'), cat: 'transport', aliases: [] };
     state.items.push(item);
   }
   return item;
