@@ -1,0 +1,16 @@
+Copyright (c) 2026-2027 TediZ1 (https://github.com/TediZ1). All rights reserved.
+
+This repository is public only so that the Wallet app can be hosted for free.
+Publishing the code here does not give anyone a licence to it.
+
+You may open and use the Wallet app at its published address for your own
+personal use. You may not copy, modify, publish, distribute, sublicense or
+sell this code or any part of it, or build another app from it, without
+written permission from the copyright holder.
+
+Parts made by others keep their own licences, found next to them:
+  - fonts/ (Bricolage Grotesque, Figtree): SIL Open Font License, see fonts/LICENSE-*.txt
+  - vendor/jsqr/: Apache License 2.0, see vendor/jsqr/LICENSE
+  - vendor/tesseract/: Apache License 2.0, see vendor/tesseract/LICENSE.md
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
