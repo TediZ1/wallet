@@ -34,3 +34,10 @@ learns how often you buy things (cat sand every ~3 weeks, barber every ~5 weeks)
 Deploy: any static host over HTTPS (GitHub Pages). Bump `VERSION` in `sw.js` (and `APP_VERSION`
 in `js/app.js`) on each release; open copies of the app then offer a "Reload" button.
 The scanner files are cached separately (`SCANNER` in `sw.js`); bump that only when `vendor/` changes.
+
+## Live copy and test copy
+
+- **Test copy:** this repository (TediZ1/wallet), at https://tediz1.github.io/wallet/. New versions land here first.
+- **Live copy:** the TediZ1/wallet-live repository, at https://tediz1.github.io/wallet-live/, used for real finances. It gets a version only when it is released from here. No TEST mark.
+- Each copy keeps its own data on the phone (separate database and offline files per address). Don't use Chrome's "Clear site data" for tediz1.github.io: it would empty both.
+- Nothing you type into the app is ever sent to GitHub: this repository only holds the app's code.

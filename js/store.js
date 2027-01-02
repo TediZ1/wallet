@@ -1,7 +1,10 @@
 // Encrypted storage. Everything is kept on this device, encrypted (PBKDF2 + AES-GCM) with a
 // key made from your PIN, or, while the PIN is switched off, from a random key on the device.
 
-const DB_NAME = 'wallet-brain';
+// Each copy of the app (live, test) keeps its own database. The first copy at /wallet/ or at the
+// site root keeps the original name, so nothing already saved moves.
+const APP_PATH = new URL('../', import.meta.url).pathname;
+const DB_NAME = APP_PATH === '/' || APP_PATH === '/wallet/' ? 'wallet-brain' : 'wallet-brain' + APP_PATH;
 const STORE = 'kv';
 const KEY = 'vault';
 const ITER = 310000;

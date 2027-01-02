@@ -15,7 +15,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.7.2';
+const APP_VERSION = '0.7.3';
 // The PIN is switched off for now: the app opens straight away. The PIN screens are kept,
 // so setting this back to true brings them back.
 const USE_PIN = false;
@@ -493,7 +493,7 @@ function homeView() {
   const side = [
     showSummary ? `<button class="card summary-cta" data-action="summary" data-y="${lastMonth.getFullYear()}" data-m="${lastMonth.getMonth()}"><span class="big-emoji">🗓️</span><span class="grow"><b>${tr('Your {month} in review', { month: monthName(lastMonth.getFullYear(), lastMonth.getMonth(), { month: 'long' }) })}</b><small>${tr('Where the money went and what changed')}</small></span><span>›</span></button>` : '',
     installCard(),
-    needBackup ? `<div class="card nudge"><span class="grow"><b>${tr('Back up your wallet')}</b><small>${tr('Everything lives only on this phone. Save an encrypted copy to Google Drive in two taps.')}</small></span><div class="remind-btns"><button class="primary sm" data-action="backup">${tr('Back up')}</button><button class="sm" data-action="backupLater">${tr('Later')}</button></div></div>` : '',
+    needBackup ? `<div class="card nudge"><span class="grow"><b>${tr('Back up your wallet')}</b><small>${USE_PIN ? tr('Everything lives only on this phone. Save an encrypted copy to Google Drive in two taps.') : tr('Everything lives only on this phone. Save a copy to Google Drive in two taps.')}</small></span><div class="remind-btns"><button class="primary sm" data-action="backup">${tr('Back up')}</button><button class="sm" data-action="backupLater">${tr('Later')}</button></div></div>` : '',
     due.length ? `<section class="blk"><h2>${tr('Reminders')}</h2><div class="reminders">${due.map(reminderCard).join('')}</div></section>` : '',
     budgets.length ? `<section class="blk"><h2>${tr('Budgets this month')}</h2><button class="card budgets" data-action="budgets">${budgets.map(budgetRow).join('')}</button></section>` : '',
     cycles.length ? `<section class="blk"><h2>${tr('Coming up')}</h2><div class="list">${cycles.map(cycleRow).join('')}</div></section>` : '',
@@ -1641,7 +1641,7 @@ function openSettings() {
       <div class="row static"><span class="ico">📊</span><span class="grow"><b>${tr('Your usage')}</b><small>${usageText()}</small></span></div>
     </div>
     <button class="danger-link" id="sWipe">${tr('Erase everything on this device')}</button>
-    <p class="muted small center">Wallet · ${tr('your data never leaves this device')}<br>v${APP_VERSION}</p>
+    <p class="muted small center">Wallet · ${tr('your data never leaves this device')}<br>v${APP_VERSION}${window.WALLET_TEST ? ' · ' + tr('test copy') : ''}</p>
     <input type="file" id="restoreIn" accept=".json,application/json" hidden>
   `, (root) => {
     $('#sPay', root).onclick = openPayday;

@@ -416,6 +416,8 @@ export const SQ = {
   "Backup": "Kopje rezervë",
   "Send it to Google Drive to keep it safe.": "Dërgoje në Google Drive që ta ruash të sigurt.",
   "Backup restored.": "Kopja u rikthye.",
+  "test copy": "kopje prove",
+  "Everything lives only on this phone. Save a copy to Google Drive in two taps.": "Gjithçka ruhet vetëm në këtë telefon. Ruaj një kopje në Google Drive me dy prekje.",
   "Sample data removed": "Të dhënat shembull u hoqën",
   "Erase all your entries, accounts and settings on this device? This cannot be undone.": "Të fshij të gjitha shënimet, llogaritë dhe cilësimet në këtë pajisje? Kjo nuk mund të zhbëhet.",
   "Erase everything": "Fshi gjithçka",

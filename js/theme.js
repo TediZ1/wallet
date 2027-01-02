@@ -15,3 +15,20 @@
   };
   try { window.applyTheme(localStorage.getItem('wallet-theme') || 'system'); } catch (e) {}
 })();
+
+// The test copy gets its own name, icon and a TEST mark, so it can't be mixed up with the live
+// copy on a phone. Test copy: tediz1.github.io/wallet/ and a computer (localhost).
+// Live copy: tediz1.github.io/wallet-live/ (or any other address).
+(function () {
+  var h = location.hostname;
+  var test = window.WALLET_TEST = h === 'localhost' || h === '127.0.0.1' || h === '' ||
+    (h === 'tediz1.github.io' && !/^\/wallet-live\//.test(location.pathname));
+  if (!test) return;
+  document.documentElement.dataset.channel = 'test';
+  document.title = 'Wallet Test';
+  var set = function (sel, attr, val) { var el = document.querySelector(sel); if (el) el.setAttribute(attr, val); };
+  set('link[rel="manifest"]', 'href', 'manifest-test.webmanifest');
+  set('link[rel="icon"]', 'href', 'icons/test-icon-192.png');
+  set('link[rel="apple-touch-icon"]', 'href', 'icons/test-apple-touch-icon.png');
+  set('meta[name="apple-mobile-web-app-title"]', 'content', 'Wallet Test');
+})();

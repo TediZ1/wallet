@@ -504,6 +504,13 @@ header.top { view-transition-name: top; }
 .kupon-from { display: flex; gap: 10px; align-items: center; padding: 10px 12px; margin: 8px 0; border-radius: 14px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .kupon-from small { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
 
+/* Test copy: a small TEST mark in the corner so it is never mistaken for the live wallet. */
+html[data-channel="test"] body::after {
+  content: 'TEST'; position: fixed; z-index: 9999; pointer-events: none;
+  top: calc(env(safe-area-inset-top, 0px) + 4px); right: 6px;
+  padding: 2px 7px; border-radius: 6px; font: 700 11px/1.4 system-ui, sans-serif; letter-spacing: .08em;
+  background: #e8a317; color: #1d1c20; opacity: .92;
+}
 
 /* ---------- Tablets and computers: sheets open as a centred window ---------- */
 @media (min-width: 760px) {
