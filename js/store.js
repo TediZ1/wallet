@@ -136,6 +136,14 @@ export async function removePin(state) {
   await createNoPin(state);
 }
 
+// Which lock the app uses: 'pin' or 'pattern'. Not secret (it only says which screen to show).
+export async function getLockKind() {
+  try { return (await get('lockkind')) || 'pin'; } catch { return 'pin'; }
+}
+export async function setLockKind(kind) {
+  await put('lockkind', kind);
+}
+
 export function lock() {
   session = null;
 }
@@ -168,6 +176,7 @@ export async function wipe() {
   await del('digest').catch(() => {});
   await del('guard').catch(() => {});
   await del(AUTO).catch(() => {});
+  await del('lockkind').catch(() => {});
 }
 
 // With a PIN, backups are the same encrypted format, so a backup file is safe to keep anywhere.

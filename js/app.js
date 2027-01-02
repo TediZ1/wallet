@@ -15,11 +15,15 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.7.4';
+const APP_VERSION = '0.7.8';
 // PIN lock. It is a setting on each device: on by default in the live app, off by default in
 // the test app (window.WALLET_TEST, set in theme.js). Without a PIN the data is still encrypted,
 // with a random key kept on the device, so the app can open by itself.
 let USE_PIN = !window.WALLET_TEST;
+// Which lock: 'pin' (6 digits) or 'pattern' (connect at least 4 of 9 dots). A pattern is kept as
+// the secret "pattern:" + the dot numbers 1-9 in order (top left is 1, bottom right is 9).
+let LOCK_KIND = 'pin';
+const lockWord = (k = LOCK_KIND) => (k === 'pattern' ? tr('pattern') : tr('PIN'));
 const ACC_TYPES = { cash: { en: 'Cash', icon: '💵' }, card: { en: 'Card', icon: '💳' }, bank: { en: 'Bank', icon: '🏦' } };
 for (const v of Object.values(ACC_TYPES)) Object.defineProperty(v, 'name', { get() { return tr(v.en); } });
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'ALL', 'CHF', 'PLN', 'RON', 'HUF', 'CZK', 'SEK', 'NOK', 'DKK', 'TRY', 'RSD', 'MKD', 'BGN', 'CAD', 'AUD', 'INR', 'JPY'];
@@ -262,13 +266,140 @@ function pinPad({ title, subtitle = '', onDone, extra = '' }) {
   return api;
 }
 
+// Pattern pad: draw a line through at least 4 of the 9 dots. Same api as pinPad.
+function patternPad({ title, subtitle = '', onDone, extra = '' }) {
+  const root = $('#app');
+  const pos = (i) => [40 + (i % 3) * 80, 40 + Math.floor(i / 3) * 80];
+  root.innerHTML = `<div class="lock">
+    <div class="logo">${icon('wallet')}</div>
+    <h1>${title}</h1>
+    <p class="muted" id="pinMsg">${subtitle}</p>
+    <svg class="pattern" id="pattern" viewBox="0 0 240 240" role="img" aria-label="${tr('Pattern grid, 9 dots')}">
+      <polyline id="patLine" points="" />
+      <line id="patTail" x1="0" y1="0" x2="0" y2="0" style="display:none" />
+      ${[...Array(9)].map((_, i) => `<circle class="dot" data-i="${i}" cx="${pos(i)[0]}" cy="${pos(i)[1]}" r="9" /><circle class="hit" cx="${pos(i)[0]}" cy="${pos(i)[1]}" r="30" />`).join('')}
+    </svg>
+    ${extra}
+  </div>`;
+  const svg = $('#pattern', root);
+  let seq = [];
+  let drawing = false;
+  let busy = false;
+  const pt = (e) => { const r = svg.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * 240, ((e.clientY - r.top) / r.height) * 240]; };
+  const paint = (tail) => {
+    $('#patLine', svg).setAttribute('points', seq.map((i) => pos(i).join(',')).join(' '));
+    $$('.dot', svg).forEach((d) => d.classList.toggle('on', seq.includes(+d.dataset.i)));
+    const t = $('#patTail', svg);
+    if (tail && seq.length) { const [x, y] = pos(seq[seq.length - 1]); t.setAttribute('x1', x); t.setAttribute('y1', y); t.setAttribute('x2', tail[0]); t.setAttribute('y2', tail[1]); t.style.display = ''; }
+    else t.style.display = 'none';
+  };
+  const add = (i) => {
+    if (seq.includes(i)) return;
+    // Passing over a dot in the middle (e.g. 1 → 3 passes 2) picks it up too, like on Android.
+    if (seq.length) {
+      const last = seq[seq.length - 1];
+      const mid = (last + i) / 2;
+      if (Number.isInteger(mid) && (last % 3) + (i % 3) === 2 * (mid % 3) && !seq.includes(mid)) seq.push(mid);
+    }
+    seq.push(i);
+    buzz(5);
+  };
+  const near = ([x, y]) => { for (let i = 0; i < 9; i++) { const [cx, cy] = pos(i); if ((x - cx) ** 2 + (y - cy) ** 2 < 30 * 30) return i; } return -1; };
+  svg.addEventListener('pointerdown', (e) => {
+    if (busy) return;
+    e.preventDefault();
+    svg.setPointerCapture?.(e.pointerId);
+    drawing = true; seq = []; svg.classList.remove('bad');
+    const i = near(pt(e)); if (i >= 0) add(i);
+    paint(pt(e));
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!drawing) return;
+    const p2 = pt(e); const i = near(p2); if (i >= 0) add(i);
+    paint(p2);
+  });
+  const end = () => {
+    if (!drawing) return;
+    drawing = false; paint(null);
+    if (!seq.length) return;
+    if (seq.length < 4) return api.error(tr('Connect at least 4 dots.'));
+    busy = true;
+    const code = seq.map((i) => i + 1).join('');
+    setTimeout(() => { busy = false; onDone(code, api); }, 120);
+  };
+  svg.addEventListener('pointerup', end);
+  svg.addEventListener('pointercancel', end);
+  const api = {
+    error(msg) {
+      $('#pinMsg').textContent = msg;
+      svg.classList.add('bad', 'shake');
+      buzz([30, 40, 30]);
+      setTimeout(() => { svg.classList.remove('shake'); if (!drawing) { seq = []; paint(null); svg.classList.remove('bad'); } }, 700);
+    },
+    message(msg) { $('#pinMsg').textContent = msg; },
+  };
+  return api;
+}
+
+// A small chooser: PIN, pattern, and (in Settings) off.
+function pickLockKind(allowOff = false) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'dialog-wrap';
+    wrap.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="lkMsg">
+      <p id="lkMsg"><b>${tr('How do you want to open the app?')}</b><br><small class="muted">${tr('A pattern is quicker to draw. A PIN is harder for someone else to guess.')}</small></p>
+      <div class="lock-pick">
+        <button data-k="pattern">${tr('Draw a pattern')}</button>
+        <button data-k="pin">${tr('6-digit PIN')}</button>
+        ${allowOff ? `<button data-k="off">${tr('No lock')}</button>` : ''}
+      </div>
+      <div class="dialog-btns"><button data-k="">${tr('Cancel')}</button></div>
+    </div>`;
+    document.body.appendChild(wrap);
+    const done = (v) => { wrap.remove(); resolve(v || null); };
+    wrap.querySelectorAll('button[data-k]').forEach((b) => (b.onclick = () => done(b.dataset.k)));
+    wrap.onclick = (e) => { if (e.target === wrap) done(null); };
+  });
+}
+
+// Draw a new pattern twice. Gives "pattern:<dots>" to done.
+function choosePattern(done, title = tr('Draw a pattern'), onCancel = null) {
+  const cancelBtn = onCancel ? `<button class="link" id="pinCancel">${tr('Cancel')}</button>` : '';
+  const bindCancel = () => { if (onCancel && $('#pinCancel')) $('#pinCancel').onclick = onCancel; };
+  patternPad({
+    title,
+    subtitle: tr('Connect at least 4 dots. You will draw it to open the app.'),
+    extra: cancelBtn,
+    onDone: (code) => {
+      patternPad({
+        title: tr('Draw it again'),
+        subtitle: tr('Just to be sure'),
+        extra: cancelBtn,
+        onDone: (code2, api2) => {
+          if (code2 !== code) { api2.error(tr("They didn't match. Start over.")); setTimeout(() => choosePattern(done, title, onCancel), 900); return; }
+          done('pattern:' + code);
+        },
+      });
+      bindCancel();
+    },
+  });
+  bindCancel();
+}
+
+function chooseLock(kind, done, onCancel = null) {
+  if (kind === 'pattern') choosePattern(done, undefined, onCancel);
+  else choosePin(done, undefined, onCancel);
+}
+
 // ---------- Unlock / onboarding ----------
 async function showLock() {
-  pinPad({
+  const pattern = LOCK_KIND === 'pattern';
+  (pattern ? patternPad : pinPad)({
     title: tr('Welcome back'),
-    subtitle: tr('Enter your PIN'),
-    extra: `<button class="link" id="forgot">${tr('Forgot PIN?')}</button>${langSwitch()}`,
-    onDone: async (pin, api) => {
+    subtitle: pattern ? tr('Draw your pattern') : tr('Enter your PIN'),
+    extra: `<button class="link" id="forgot">${pattern ? tr('Forgot pattern?') : tr('Forgot PIN?')}</button>${langSwitch()}`,
+    onDone: async (code, api) => {
+      const pin = pattern ? 'pattern:' + code : code;
       // The wrong-PIN counter survives closing the app, so guessing can't be sped up by reloading.
       const g = await store.getGuard();
       if (Date.now() < g.waitUntil) return api.error(tr('Too many tries. Wait {n}s', { n: Math.ceil((g.waitUntil - Date.now()) / 1000) }));
@@ -283,12 +414,16 @@ async function showLock() {
         // 30s after 5 wrong tries, then doubling, up to an hour.
         if (g.failed >= 5) g.waitUntil = Date.now() + Math.min(3600000, 30000 * 2 ** (g.failed - 5));
         await store.setGuard(g);
-        api.error(g.failed >= 5 ? tr('Wrong PIN. Wait a bit before trying again.') : tr('Wrong PIN, try again'));
+        if (pattern) api.error(g.failed >= 5 ? tr('Wrong pattern. Wait a bit before trying again.') : tr('Wrong pattern, try again'));
+        else api.error(g.failed >= 5 ? tr('Wrong PIN. Wait a bit before trying again.') : tr('Wrong PIN, try again'));
       }
     },
   });
   $('#forgot').onclick = async () => {
-    if (await ask(tr('Your data is encrypted with your PIN, so without it nobody can open it, not even you.\n\nYou can erase everything and start fresh, then restore a backup file if you have one.'), { ok: tr('Erase and start fresh'), danger: true })) {
+    const msg = pattern
+      ? tr('Your data is encrypted with your pattern, so without it nobody can open it, not even you.\n\nYou can erase everything and start fresh, then restore a backup file if you have one.')
+      : tr('Your data is encrypted with your PIN, so without it nobody can open it, not even you.\n\nYou can erase everything and start fresh, then restore a backup file if you have one.');
+    if (await ask(msg, { ok: tr('Erase and start fresh'), danger: true })) {
       await store.wipe();
       showOnboarding();
     }
@@ -339,37 +474,48 @@ function showOnboarding() {
       ${Object.entries(ACC_TYPES).map(([k, v]) => `<label class="inline">${v.icon} ${v.name}<input id="ob_${k}" inputmode="decimal" placeholder="0"></label>`).join('')}
     </div>
     <button class="primary big" id="obNext">${tr('Continue')}</button>
-    <p class="muted small">${USE_PIN ? tr('Your data stays on this device, encrypted with a PIN you choose next.') : tr('Your data stays on this device.')}</p>
+    <p class="muted small">${USE_PIN ? tr('Your data stays on this device, locked with a PIN or pattern you choose next.') : tr('Your data stays on this device.')}</p>
   </div>`;
-  $('#obNext').onclick = () => {
+  $('#obNext').onclick = async () => {
     const currency = $('#obCur').value;
     const accounts = Object.entries(ACC_TYPES).map(([k, v]) => ({
       id: uid(), name: v.name, type: k, start: parseFloat(($(`#ob_${k}`).value || '0').replace(',', '.')) || 0,
     }));
-    const begin = (pin) => {
+    const begin = (pin, kind) => {
       state = migrate({ v: 1, settings: { currency }, accounts, items: [], txs: [], cycles: [] });
-      (USE_PIN ? store.create(pin, state) : store.createNoPin(state)).then(() => {
+      (USE_PIN ? store.create(pin, state).then(() => store.setLockKind(kind)) : store.createNoPin(state)).then(() => {
+        if (USE_PIN) LOCK_KIND = kind;
         startApp();
         toast(tr('All set. Tap <b>+</b> to add your first expense.'));
       });
     };
-    if (USE_PIN) choosePin(begin);
-    else begin();
+    if (!USE_PIN) return begin();
+    const kind = await pickLockKind(false);
+    if (!kind) return;
+    chooseLock(kind, (secret) => begin(secret, kind), () => showOnboarding());
   };
 }
 
 // Turn the PIN on for an app that is open without one (Settings, or the live app's first start).
-async function askForPin(fromSettings = false) {
-  if (!fromSettings && !(await ask(tr('Protect your wallet with a 6-digit PIN. If you forget it, the only way back in is to erase the app and restore a backup, so keep backups.'), { ok: tr('Choose a PIN'), cancel: tr('Not now') }))) return;
+async function askForPin() {
+  if (!(await ask(tr('Protect your wallet with a PIN or a pattern. If you forget it, the only way back in is to erase the app and restore a backup, so keep backups.'), { ok: tr('Set a lock'), cancel: tr('Not now') }))) return;
+  const kind = await pickLockKind(false);
+  if (kind) setLock(kind);
+}
+
+// Lock the app with a new PIN or pattern. Every entry is kept: the data is only encrypted again.
+function setLock(kind, changed = false) {
   const keep = state;
-  choosePin(async (pin) => {
+  chooseLock(kind, async (secret) => {
     delete keep.settings.pinOff;
-    await store.changePin(keep, pin);
+    await store.changePin(keep, secret);
+    await store.setLockKind(kind);
+    LOCK_KIND = kind;
     state = keep;
     USE_PIN = true;
     startApp();
-    toast(tr('PIN switched on'));
-  }, undefined, () => { state = keep; startApp(); });
+    toast(changed ? (kind === 'pattern' ? tr('Pattern changed') : tr('PIN changed')) : (kind === 'pattern' ? tr('Pattern lock switched on') : tr('PIN switched on')));
+  }, () => { state = keep; startApp(); });
 }
 
 function choosePin(done, title = tr('Choose a 6-digit PIN'), onCancel = null) {
@@ -1647,9 +1793,9 @@ function openSettings() {
     </div>
     <h3>${tr('Security & backup')}</h3>
     <div class="list">
-      <button class="row" id="sPinOn"><span class="ico">🔒</span><span class="grow"><b>${tr('PIN lock')}</b><small>${USE_PIN ? tr('On. The app asks for your PIN when it opens.') : tr('Off. Anyone holding your unlocked phone can open the app.')}</small></span><span class="pill">${USE_PIN ? tr('On') : tr('Off')}</span></button>
-      ${USE_PIN ? `<button class="row" id="sPin"><span class="ico">🔑</span><span class="grow"><b>${tr('Change PIN')}</b></span></button>` : ''}
-      <button class="row" id="sBackup"><span class="ico">💾</span><span class="grow"><b>${tr('Back up now')}</b><small>${state.settings.lastBackup ? tr('Last backup {when}.', { when: dayLabel(state.settings.lastBackup).toLowerCase() }) + ' ' : ''}${USE_PIN ? tr('Encrypted, only your PIN opens it. Send it to Google Drive.') : tr('Send it to Google Drive to keep it safe.')}</small></span></button>
+      <button class="row" id="sPinOn"><span class="ico">🔒</span><span class="grow"><b>${tr('App lock')}</b><small>${!USE_PIN ? tr('Off. Anyone holding your unlocked phone can open the app.') : LOCK_KIND === 'pattern' ? tr('Pattern. You draw it when the app opens.') : tr('PIN. You type it when the app opens.')}</small></span><span class="pill">${!USE_PIN ? tr('Off') : LOCK_KIND === 'pattern' ? tr('Pattern') : tr('PIN')}</span></button>
+      ${USE_PIN ? `<button class="row" id="sPin"><span class="ico">🔑</span><span class="grow"><b>${LOCK_KIND === 'pattern' ? tr('Change pattern') : tr('Change PIN')}</b></span></button>` : ''}
+      <button class="row" id="sBackup"><span class="ico">💾</span><span class="grow"><b>${tr('Back up now')}</b><small>${state.settings.lastBackup ? tr('Last backup {when}.', { when: dayLabel(state.settings.lastBackup).toLowerCase() }) + ' ' : ''}${USE_PIN ? (LOCK_KIND === 'pattern' ? tr('Encrypted, only your pattern opens it. Send it to Google Drive.') : tr('Encrypted, only your PIN opens it. Send it to Google Drive.')) : tr('Send it to Google Drive to keep it safe.')}</small></span></button>
       <button class="row" id="sRestore"><span class="ico">📂</span><span class="grow"><b>${tr('Restore a backup')}</b><small>${tr('Replaces what is on this device')}</small></span></button>
       <button class="row" id="sCsv"><span class="ico">📄</span><span class="grow"><b>${tr('Export to spreadsheet')}</b><small>${tr('CSV file, not encrypted')}</small></span></button>
     </div>
@@ -1680,18 +1826,19 @@ function openSettings() {
     $('#sRcpt', root).onchange = (e) => { state.settings.receiptLang = e.target.value; persist(); toast(e.target.value === 'hun' ? tr('Receipts will be read in Hungarian and English') : tr('Receipts will be read in Albanian and English')); };
     $('#sInstall', root) && ($('#sInstall', root).onclick = installApp);
     $('#sPinOn', root).onclick = async () => {
-      if (!USE_PIN) { closeSheet(); return askForPin(true); }
-      if (!(await ask(tr('Switch off the PIN? The app will open without it, and backups will not be locked.'), { ok: tr('Switch off'), danger: true }))) return;
+      const kind = await pickLockKind(USE_PIN);
+      if (!kind) return;
+      if (kind !== 'off') { closeSheet(); return setLock(kind, USE_PIN && kind === LOCK_KIND); }
+      if (!(await ask(tr('Switch off the lock? The app will open without it, and backups will not be locked.'), { ok: tr('Switch off'), danger: true }))) return;
       state.settings.pinOff = true;
       await store.removePin(state);
       USE_PIN = false;
       startApp();
-      toast(tr('PIN switched off'));
+      toast(tr('Lock switched off'));
     };
     $('#sPin', root) && ($('#sPin', root).onclick = () => {
       closeSheet();
-      const keep = state;
-      choosePin(async (pin) => { await store.changePin(keep, pin); state = keep; startApp(); toast(tr('PIN changed')); }, tr('Choose a new PIN'), () => { state = keep; startApp(); });
+      setLock(LOCK_KIND, true);
     });
     $('#sBackup', root).onclick = backupNow;
     $('#sRestore', root).onclick = () => $('#restoreIn', root).click();
@@ -1703,14 +1850,17 @@ function openSettings() {
       let needsPin = true;
       try { needsPin = !store.parseBackup(text).state; } catch {}
       // Older backups are locked with the PIN that was in use when they were made.
-      const pin = needsPin ? await ask(tr('Enter the PIN that was used when this backup was made.'), { ok: tr('Open backup'), input: tr('6-digit PIN') }) : '';
+      // A backup locked with a pattern opens with its dot numbers: 1 2 3 on the top row, 7 8 9 at the bottom.
+      const pin = needsPin ? await ask(tr('Enter the PIN that was used when this backup was made.\nIf it was a pattern, type its dots in order as numbers: 1 2 3 on the top row, 7 8 9 on the bottom row.'), { ok: tr('Open backup'), input: tr('PIN or pattern numbers') }) : '';
       if (needsPin && !pin) return;
       try {
-        const restored = migrate(await store.readBackup(text, pin));
+        let restored;
+        try { restored = await store.readBackup(text, pin); } catch (e1) { if (!needsPin) throw e1; restored = await store.readBackup(text, 'pattern:' + pin.replace(/\D/g, '')); }
+        restored = migrate(restored);
         if (!(await ask(tr('Restore {n} entries? What is on this device now will be replaced.', { n: restored.txs.length }), { ok: tr('Restore'), danger: true }))) return;
-        state = restored; persist(); closeSheet(); render(); toast(USE_PIN ? tr('Backup restored. Your PIN stays the same.') : tr('Backup restored.'));
+        state = restored; persist(); closeSheet(); render(); toast(USE_PIN ? (LOCK_KIND === 'pattern' ? tr('Backup restored. Your pattern stays the same.') : tr('Backup restored. Your PIN stays the same.')) : tr('Backup restored.'));
       } catch (err) {
-        toast(err.message?.includes('Wallet') ? tr(err.message) : tr('Wrong PIN or damaged file.'));
+        toast(err.message?.includes('Wallet') ? tr(err.message) : tr('Wrong PIN, wrong pattern or damaged file.'));
       }
     };
     $('#sCsv', root).onclick = () => {
@@ -1880,7 +2030,7 @@ window.addEventListener('appinstalled', () => { ui.installEvt = null; if (state)
         if (!window.WALLET_TEST && !state.settings.pinOff) askForPin();
       } catch {}
     }
-    if (!opened) { USE_PIN = true; showLock(); }
+    if (!opened) { USE_PIN = true; LOCK_KIND = await store.getLockKind(); showLock(); }
   } else showOnboarding();
   if ('serviceWorker' in navigator && window.isSecureContext) {
     const hadController = !!navigator.serviceWorker.controller;
