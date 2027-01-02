@@ -7,7 +7,7 @@ import {
 import { tr, trn, getLang, setLang, LANGS, formatDate } from './i18n.js';
 import { initKuponUI, scanKupons, openKupon, kuponOf, openKuponImport } from './kupon-ui.js';
 import { openKuponCamera } from './camera.js';
-import { budgetStatus, priceTrend, priceAlerts, monthlyCosts, monthSummary, parseCSV, detectColumns, statementRows } from './extras.js';
+import { budgetStatus, priceTrend, priceAlerts, monthlyCosts, monthSummary, monthMoney, parseCSV, detectColumns, statementRows } from './extras.js';
 
 const DAY = 86400000;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -16,7 +16,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.7.8';
+const APP_VERSION = '0.7.9';
 // PIN lock. It is a setting on each device: on by default in the live app, off by default in
 // the test app (window.WALLET_TEST, set in theme.js). Without a PIN the data is still encrypted,
 // with a random key kept on the device, so the app can open by itself.
@@ -25,7 +25,7 @@ let USE_PIN = !window.WALLET_TEST;
 // the secret "pattern:" + the dot numbers 1-9 in order (top left is 1, bottom right is 9).
 let LOCK_KIND = 'pin';
 const lockWord = (k = LOCK_KIND) => (k === 'pattern' ? tr('pattern') : tr('PIN'));
-const ACC_TYPES = { cash: { en: 'Cash', icon: '💵' }, card: { en: 'Card', icon: '💳' }, bank: { en: 'Bank', icon: '🏦' } };
+const ACC_TYPES = { cash: { en: 'Cash', icon: '💵' }, card: { en: 'Card', icon: '💳' }, bank: { en: 'Bank', icon: '🏦' }, savings: { en: 'Savings', icon: '🐷' } };
 for (const v of Object.values(ACC_TYPES)) Object.defineProperty(v, 'name', { get() { return tr(v.en); } });
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'ALL', 'CHF', 'PLN', 'RON', 'HUF', 'CZK', 'SEK', 'NOK', 'DKK', 'TRY', 'RSD', 'MKD', 'BGN', 'CAD', 'AUD', 'INR', 'JPY'];
 
@@ -484,14 +484,14 @@ function showOnboarding() {
         <select id="obCur">${CURRENCIES.map((c) => `<option ${c === guess ? 'selected' : ''}>${c}</option>`).join('')}</select>
       </label>
       <p class="label">${tr('How much do you have right now?')} <span class="muted">${tr('(you can skip this)')}</span></p>
-      ${Object.entries(ACC_TYPES).map(([k, v]) => `<label class="inline">${v.icon} ${v.name}<input id="ob_${k}" inputmode="decimal" placeholder="0"></label>`).join('')}
+      ${Object.entries(ACC_TYPES).filter(([k]) => k !== 'savings').map(([k, v]) => `<label class="inline">${v.icon} ${v.name}<input id="ob_${k}" inputmode="decimal" placeholder="0"></label>`).join('')}
     </div>
     <button class="primary big" id="obNext">${tr('Continue')}</button>
     <p class="muted small">${USE_PIN ? tr('Your data stays on this device, locked with a PIN or pattern you choose next.') : tr('Your data stays on this device.')}</p>
   </div>`;
   $('#obNext').onclick = async () => {
     const currency = $('#obCur').value;
-    const accounts = Object.entries(ACC_TYPES).map(([k, v]) => ({
+    const accounts = Object.entries(ACC_TYPES).filter(([k]) => k !== 'savings').map(([k, v]) => ({
       id: uid(), name: v.name, type: k, start: parseFloat(($(`#ob_${k}`).value || '0').replace(',', '.')) || 0,
     }));
     const begin = (pin, kind) => {
@@ -670,7 +670,11 @@ function homeView() {
   const recent = [...state.txs].sort((a, b) => b.date - a.date || b.created - a.created).slice(0, 8);
   const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
   const spentMonth = state.txs.filter((t) => t.type === 'expense' && t.date >= monthStart.getTime()).reduce((s, t) => s + t.amount, 0);
+  const mm = monthMoney(state, now.getFullYear(), now.getMonth());
+  const showLeft = mm.income > 0 || mm.brought !== 0 || mm.start > 0;
+  const daysLeftM = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
   const side = [
+    monthEndCard(),
     showSummary ? `<button class="card summary-cta" data-action="summary" data-y="${lastMonth.getFullYear()}" data-m="${lastMonth.getMonth()}"><span class="big-emoji">🗓️</span><span class="grow"><b>${tr('Your {month} in review', { month: monthName(lastMonth.getFullYear(), lastMonth.getMonth(), { month: 'long' }) })}</b><small>${tr('Where the money went and what changed')}</small></span><span>›</span></button>` : '',
     installCard(),
     needBackup ? `<div class="card nudge"><span class="grow"><b>${tr('Back up your wallet')}</b><small>${USE_PIN ? tr('Everything lives only on this phone. Save an encrypted copy to Google Drive in two taps.') : tr('Everything lives only on this phone. Save a copy to Google Drive in two taps.')}</small></span><div class="remind-btns"><button class="primary sm" data-action="backup">${tr('Back up')}</button><button class="sm" data-action="backupLater">${tr('Later')}</button></div></div>` : '',
@@ -684,6 +688,7 @@ function homeView() {
         <div class="hero-top"><small>${tr('Total balance')}</small><button class="hero-chip" data-action="openMonth" data-y="${monthStart.getFullYear()}" data-m="${monthStart.getMonth()}">${tr('Spent this month: {amt}', { amt: `<b>${money(spentMonth)}</b>` })} ›</button></div>
         <div class="big-num" data-value="${total}">${money(total)}</div>
         <div class="hero-accs">${accs.map((a) => `<button class="acc" data-action="editAccount" data-id="${a.id}"><span>${accIcon(a)} ${esc(a.name)}</span><b class="${bal[a.id] < 0 ? 'neg' : ''}">${money(bal[a.id])}</b></button>`).join('')}</div>
+        ${showLeft ? `<button class="hero-link" data-action="openMonth" data-y="${mm.y}" data-m="${mm.m}">${mm.left >= 0 ? tr('Left for {month}: {amt} · about {day} a day ›', { month: monthName(mm.y, mm.m, { month: 'long' }), amt: `<b>${money(mm.left)}</b>`, day: money(mm.left / daysLeftM) }) : tr('{amt} over for {month} ›', { month: monthName(mm.y, mm.m, { month: 'long' }), amt: `<b>${money(-mm.left)}</b>` })}</button>` : ''}
         ${pp ? `<button class="hero-link" data-action="tab" data-tab="cycles">${tr('Payday {when} · regular costs until then ≈ {amt} ›', { when: describeWhen(pp.daysLeft), amt: `<b>${money(fc.total)}</b>` })}</button>` : ''}
       </section>
       <div class="quickbar">
@@ -872,6 +877,97 @@ function openBudgets() {
       state.settings.budgets = out;
       persist(); closeSheet(); render();
       toast(Object.keys(out).length ? tr('Budgets saved') : tr('Budgets cleared'));
+    };
+  });
+}
+
+// ---------- Month money (leftover carried into the next month) ----------
+const prevMonth = (y, m) => { const d = new Date(y, m - 1, 1); return { y: d.getFullYear(), m: d.getMonth() }; };
+const nextMonth = (y, m) => { const d = new Date(y, m + 1, 1); return { y: d.getFullYear(), m: d.getMonth() }; };
+function monthMoneyCard(m, daysLeft) {
+  const mm = monthMoney(state, m.y, m.m);
+  if (!mm.started) return '';
+  const pm = prevMonth(m.y, m.m);
+  const nm = nextMonth(m.y, m.m);
+  const short = (x) => monthName(x.y, x.m, { month: 'long' });
+  const row = (label, amt, cls = '') => `<div class="mm-row ${cls}"><span>${label}</span><b>${money(amt, { sign: true })}</b></div>`;
+  const used = mm.available > 0 ? Math.min(100, ((mm.spent + Math.max(0, mm.saved)) / mm.available) * 100) : (mm.spent ? 100 : 0);
+  const decided = state.settings.monthEnd?.[`${m.y}-${m.m}`];
+  let foot;
+  if (daysLeft) foot = mm.left > 0 ? tr('About {amt} a day for the {n} days left. Whatever is left at the end goes on to {month}.', { amt: `<b>${money(mm.left / daysLeft)}</b>`, n: daysLeft, month: short(nm) }) : mm.left < 0 ? tr('You have spent more than you had for this month. The difference comes out of {month}.', { month: short(nm) }) : '';
+  else foot = mm.left > 0 ? (decided === 'saved' ? tr('The rest went on to {month}.', { month: short(nm) }) : tr('This went on to {month}.', { month: short(nm) })) : mm.left < 0 ? tr('This came out of {month}.', { month: short(nm) }) : '';
+  const hint = !mm.income && !mm.brought && !mm.start ? `<p class="muted small">${tr('Log what came in, like your salary (tap ＋, then Got), to see what is left.')}</p>` : '';
+  return `<section class="blk"><h2>${tr('Money for this month')}</h2><div class="card mm">
+    ${mm.brought ? row(mm.brought > 0 ? tr('Left from {month}', { month: short(pm) }) : tr('Over in {month}', { month: short(pm) }), mm.brought, 'mm-carry') : ''}
+    ${mm.start ? `<div class="mm-row mm-carry"><span>${tr('Money you started with')} <button class="link small" data-action="countStart">${tr('undo')}</button></span><b>${money(mm.start, { sign: true })}</b></div>` : ''}
+    ${row(tr('Came in'), mm.income)}
+    ${row(tr('Spent'), -mm.spent)}
+    ${mm.saved ? row(mm.saved > 0 ? tr('Put in savings') : tr('Taken from savings'), -mm.saved) : ''}
+    <div class="meter mm-meter ${mm.left < 0 ? 'over' : ''}"><i style="width:${used}%"></i></div>
+    <div class="mm-left"><span>${mm.left < 0 ? tr('Over by') : daysLeft ? tr('Left to spend') : tr('Left over')}</span><b class="${mm.left < 0 ? 'neg' : ''}">${money(Math.abs(mm.left))}</b></div>
+    ${foot ? `<p class="muted small">${foot}</p>` : ''}${hint}
+    ${mm.firstMonth && !mm.countStart && mm.startSum > 0 ? `<button class="sm" data-action="countStart">${tr('Count the {amt} I started with', { amt: money(mm.startSum) })}</button>` : ''}
+    ${!daysLeft && mm.left !== 0 && !decided && (mm.income || mm.start || mm.brought) && (mm.left > 0 || mm.hasSavings) ? `<button class="sm" data-action="monthEnd" data-y="${m.y}" data-m="${m.m}">${mm.left > 0 ? tr('Put some in savings') : tr('Cover it from savings')}</button>` : ''}
+    ${mm.hasSavings ? `<div class="mm-row mm-sav"><span>🐷 ${tr('In savings')}</span><b>${money(mm.savings)}</b></div>` : ''}
+  </div></section>`;
+}
+
+// Shown on Home in the first days of a new month: what to do with last month's leftover.
+function monthEndCard() {
+  const now = new Date();
+  if (now.getDate() > 10) return '';
+  const pm = prevMonth(now.getFullYear(), now.getMonth());
+  const key = `${pm.y}-${pm.m}`;
+  if (state.settings.monthEnd?.[key]) return '';
+  const mm = monthMoney(state, pm.y, pm.m);
+  if (!mm.started || !(mm.income || mm.start || mm.brought) || Math.abs(mm.left) < 1) return '';
+  const last = monthName(pm.y, pm.m, { month: 'long' });
+  const cur = monthName(now.getFullYear(), now.getMonth(), { month: 'long' });
+  if (mm.left > 0) return `<div class="card nudge month-end"><span class="grow"><b>${tr('{amt} left from {month}', { amt: money(mm.left), month: last })}</b><small>${tr('Well done. Keep it to spend in {month}, or put some of it in savings.', { month: cur })}</small></span><div class="remind-btns"><button class="primary sm" data-action="monthKeep" data-key="${key}">${tr('Keep for {month}', { month: cur })}</button><button class="sm" data-action="monthEnd" data-y="${pm.y}" data-m="${pm.m}">${tr('Put in savings')}</button></div></div>`;
+  return `<div class="card nudge month-end over"><span class="grow"><b>${tr('{month} went over by {amt}', { amt: money(-mm.left), month: last })}</b><small>${tr('You spent more than came in. It can come out of {month}, or you can cover it from savings.', { month: cur })}</small></span><div class="remind-btns"><button class="primary sm" data-action="monthKeep" data-key="${key}">${tr('Take from {month}', { month: cur })}</button>${mm.hasSavings ? `<button class="sm" data-action="monthEnd" data-y="${pm.y}" data-m="${pm.m}">${tr('Cover from savings')}</button>` : ''}</div></div>`;
+}
+
+// Move money between spending and savings for a finished month. This is a real transfer,
+// dated the month's last day, so the account balances stay true and nothing is counted twice.
+function openMonthEnd(y, m) {
+  const mm = monthMoney(state, y, m);
+  const toSav = mm.left > 0;
+  const spendAccs = activeAccounts().filter((a) => a.type !== 'savings');
+  const savAccs = activeAccounts().filter((a) => a.type === 'savings');
+  const bal = balances();
+  const mainAcc = [...spendAccs].sort((a, b) => bal[b.id] - bal[a.id])[0];
+  const last = monthName(y, m, { month: 'long' });
+  const nm = nextMonth(y, m);
+  const next = monthName(nm.y, nm.m, { month: 'long' });
+  const full = Math.abs(mm.left);
+  openSheet(`
+    <div class="sheet-head"><h2>${toSav ? tr('Save from {month}', { month: last }) : tr('Cover {month} from savings', { month: last })}</h2><button class="x" data-action="close">✕</button></div>
+    <p class="muted small">${toSav ? tr('{amt} was left at the end of {month}. Choose how much goes into savings. The rest stays for {next}.', { amt: `<b>${money(full)}</b>`, month: last, next }) : tr('{month} went over by {amt}. Choose how much to take from savings. The rest comes out of {next}.', { amt: `<b>${money(full)}</b>`, month: last, next })}</p>
+    <div class="card form">
+      <label>${toSav ? tr('Put in savings') : tr('Take from savings')}<input id="meAmt" inputmode="decimal" value="${Math.round(full * 100) / 100}"></label>
+      <div class="chips" id="meChips">${[1, 0.5, 0.25].map((f) => `<button class="chip ${f === 1 ? 'on' : ''}" data-f="${f}">${f === 1 ? tr('All') : Math.round(f * 100) + '%'}</button>`).join('')}</div>
+      <label>${toSav ? tr('From') : tr('To')}<select id="meSpend">${spendAccs.map((a) => `<option value="${a.id}" ${a === mainAcc ? 'selected' : ''}>${accIcon(a)} ${esc(a.name)} · ${money(bal[a.id])}</option>`).join('')}</select></label>
+      <label>${toSav ? tr('Into') : tr('From')}<select id="meSav">${savAccs.map((a) => `<option value="${a.id}">${accIcon(a)} ${esc(a.name)} · ${money(bal[a.id])}</option>`).join('')}${toSav ? `<option value="new">🐷 ${tr('New savings account')}</option>` : ''}</select></label>
+    </div>
+    <p class="muted small" id="meRest"></p>
+    <button class="primary big" id="meSave">${toSav ? tr('Move to savings') : tr('Cover it')}</button>
+  `, (root) => {
+    const amt = () => Math.max(0, Math.min(full, parseFloat(($('#meAmt', root).value || '0').replace(',', '.')) || 0));
+    const rest = () => { const r = full - amt(); $('#meRest', root).innerHTML = r > 0.005 ? (toSav ? tr('{amt} stays for {next}.', { amt: `<b>${money(r)}</b>`, next }) : tr('{amt} comes out of {next}.', { amt: `<b>${money(r)}</b>`, next })) : ''; };
+    $('#meAmt', root).oninput = () => { $$('#meChips .chip', root).forEach((c) => c.classList.remove('on')); rest(); };
+    $$('#meChips .chip', root).forEach((c) => (c.onclick = () => { $('#meAmt', root).value = Math.round(full * +c.dataset.f * 100) / 100; $$('#meChips .chip', root).forEach((x) => x.classList.toggle('on', x === c)); rest(); }));
+    rest();
+    $('#meSave', root).onclick = () => {
+      const a = amt();
+      if (!a) return toast(tr('Type an amount first.'));
+      let savId = $('#meSav', root).value;
+      if (savId === 'new') { savId = uid(); state.accounts.push({ id: savId, name: tr('Savings'), type: 'savings', start: 0 }); }
+      const spendId = $('#meSpend', root).value;
+      const date = new Date(y, m + 1, 1).getTime() - 60000; // last minute of that month
+      state.txs.push({ id: uid(), type: 'transfer', amount: a, itemId: null, accountId: toSav ? spendId : savId, toAccountId: toSav ? savId : spendId, date, note: toSav ? tr('Saved from {month}', { month: last }) : tr('Cover {month}', { month: last }), created: Date.now() });
+      (state.settings.monthEnd ||= {})[`${y}-${m}`] = 'saved';
+      persist(); closeSheet(); render();
+      toast(toSav ? tr('{amt} moved to savings', { amt: `<b>${money(a)}</b>` }) : tr('{amt} taken from savings', { amt: `<b>${money(a)}</b>` }));
     };
   });
 }
@@ -1130,6 +1226,7 @@ function insightsView() {
     </div>
     <div class="cols">
     <div class="col-main">
+    ${monthMoneyCard(m, isNow ? new Date(m.y, m.m + 1, 0).getDate() - now.getDate() + 1 : 0)}
     ${exp.length ? `<section class="blk"><h2>${tr('Day by day')}</h2>${dayChart(exp, m, isNow ? now.getDate() : null)}</section>` : ''}
     <section class="blk"><h2>${tr('Where it went')}</h2>
     ${cats.length ? `<div class="card">${cats.map(([c, v]) => `<div class="bar"><span>${cat(c).icon} ${cat(c).name}</span><b>${money(v)}</b><i style="width:${(v / max) * 100}%"></i></div>`).join('')}</div>` : emptyState('chart', tr('No spending this month'), tr('Once you add expenses, this shows where the money went.'))}</section>
@@ -2031,6 +2128,9 @@ const actions = {
   repeat: (el) => repeatPurchase(el.dataset.id),
   budgets: openBudgets,
   summary: (el) => openSummary(+el.dataset.y, +el.dataset.m),
+  countStart: () => { state.settings.countStart = !state.settings.countStart; persist(); render(); },
+  monthEnd: (el) => openMonthEnd(+el.dataset.y, +el.dataset.m),
+  monthKeep: (el) => { (state.settings.monthEnd ||= {})[el.dataset.key] = 'kept'; persist(); render(); toast(tr('Kept for this month')); },
   backup: backupNow,
   install: installApp,
   installHide: () => { state.settings.installHidden = true; persist(); render(); },

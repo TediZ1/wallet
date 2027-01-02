@@ -323,6 +323,20 @@ button.hero-chip { color: inherit; font: inherit; font-size: 12.5px; cursor: poi
 .meter i { display: block; height: 100%; border-radius: 6px; background: color-mix(in srgb, var(--text) 78%, var(--card)); transition: width .4s; }
 .budget.close .meter i, .budget.pace .meter i { background: var(--gold); }
 .budget.over .meter i { background: var(--late); }
+.mm { display: flex; flex-direction: column; gap: 2px; }
+.mm-row { display: flex; justify-content: space-between; padding: 5px 0; font-size: 14.5px; }
+.mm-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.mm-carry { color: var(--accent); }
+.mm-carry b { color: var(--accent); }
+.mm-meter { margin: 8px 0 4px; }
+.mm-meter.over i { background: var(--late); }
+.mm-left { display: flex; justify-content: space-between; align-items: baseline; padding-top: 6px; border-top: 1px solid var(--line); }
+.mm-left b { font-size: 22px; font-family: var(--font-display); font-weight: 650; }
+.mm p { margin: 6px 0 0; }
+.mm > button.sm { align-self: flex-start; margin-top: 10px; background: var(--sunk); border-radius: 99px; padding: 8px 14px; }
+.mm-sav { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); color: var(--muted); }
+.month-end { border: 1.5px solid var(--accent); }
+.month-end.over { border-color: var(--late); }
 .budget-form label.inline small { font-size: 12px; }
 
 /* Reminders */

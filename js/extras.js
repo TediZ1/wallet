@@ -35,6 +35,59 @@ export function budgetStatus(state, now = Date.now()) {
     .sort((a, b) => b.spent / b.limit - a.spent / a.limit);
 }
 
+// ---------- Month money: what came in, what went out, what is left and carried on ----------
+// The money itself already sits in the accounts, so nothing here creates or moves money.
+// It only answers "how much of this month is left?", counting last month's leftover as a
+// starting amount. Savings accounts are kept apart: moving money there is saving, not spending.
+const mkey = (d) => `${d.getFullYear()}-${d.getMonth()}`;
+export function monthMoney(state, y, m) {
+  const sav = new Set(state.accounts.filter((a) => a.type === 'savings').map((a) => a.id));
+  const per = {};
+  let first = null;
+  for (const t of state.txs) {
+    const d = new Date(t.date);
+    const k = mkey(d);
+    const r = (per[k] ||= { income: 0, spent: 0, saved: 0 });
+    const ms = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    if (first == null || ms < first) first = ms;
+    if (t.type === 'income') { r.income += t.amount; if (sav.has(t.accountId)) r.saved += t.amount; }
+    else if (t.type === 'expense') { r.spent += t.amount; if (sav.has(t.accountId)) r.saved -= t.amount; }
+    else if (t.type === 'transfer') {
+      const a = sav.has(t.accountId), b = sav.has(t.toAccountId);
+      if (!a && b) r.saved += t.amount;
+      else if (a && !b) r.saved -= t.amount;
+    }
+  }
+  const target = new Date(y, m, 1).getTime();
+  // Money already in the accounts when tracking began can count as the first month's start.
+  const startSum = state.accounts.filter((a) => !sav.has(a.id) && !a.archived).reduce((s, a) => s + (a.start || 0), 0);
+  const countStart = !!state.settings.countStart;
+  let brought = countStart ? startSum : 0;
+  const zero = { income: 0, spent: 0, saved: 0 };
+  if (first != null) {
+    for (let d = new Date(first); d.getTime() < target; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+      const r = per[mkey(d)] || zero;
+      brought += r.income - r.spent - r.saved;
+    }
+  }
+  const r = per[`${y}-${m}`] || zero;
+  const firstMonth = first != null && target === first;
+  if (firstMonth && countStart) brought -= startSum; // shown as its own line instead
+  const start = firstMonth && countStart ? startSum : 0;
+  brought = Math.round(brought * 100) / 100;
+  const available = start + brought + r.income;
+  const savings = [...sav].reduce((s, id) => {
+    const a = state.accounts.find((x) => x.id === id);
+    let b = a.start || 0;
+    for (const t of state.txs) {
+      if (t.accountId === id) b += t.type === 'income' ? t.amount : -t.amount;
+      if (t.type === 'transfer' && t.toAccountId === id) b += t.amount;
+    }
+    return s + b;
+  }, 0);
+  return { y, m, brought, start, startSum, countStart, firstMonth, income: r.income, spent: r.spent, saved: r.saved, available, left: Math.round((available - r.spent - r.saved) * 100) / 100, savings, hasSavings: sav.size > 0, started: first != null && target >= first };
+}
+
 // ---------- Prices ----------
 export function priceTrend(state, itemId, own = null) {
   const tx = (own || state.txs.filter((t) => t.itemId === itemId && t.type === 'expense')).slice().sort((a, b) => a.date - b.date);
