@@ -26,7 +26,7 @@ for (const v of Object.values(ACC_TYPES)) Object.defineProperty(v, 'name', { get
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'ALL', 'CHF', 'PLN', 'RON', 'HUF', 'CZK', 'SEK', 'NOK', 'DKK', 'TRY', 'RSD', 'MKD', 'BGN', 'CAD', 'AUD', 'INR', 'JPY'];
 
 let state = null;
-const ui = { tab: 'home', search: '', accFilter: null, month: null, sheet: null, failed: 0, waitUntil: 0, hiddenAt: 0, lastFocus: null, installEvt: null, counted: false };
+const ui = { tab: 'home', search: '', accFilter: null, month: null, histMonth: null, sheet: null, failed: 0, waitUntil: 0, hiddenAt: 0, lastFocus: null, installEvt: null, counted: false };
 
 // ---------- helpers ----------
 function money(n, { sign = false } = {}) {
@@ -175,6 +175,7 @@ function toast(msg, action = null) {
 
 // Small inline icons (crisp at any size, follow the text color)
 const ICONS = {
+  calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   home: '<path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/>',
   history: '<path d="M7 4h10a1 1 0 0 1 1 1v15l-3-2-3 2-3-2-3 2V5a1 1 0 0 1 1-1z"/><path d="M9 9h6M9 13h4"/>',
   cycles: '<path d="M19 8a8 8 0 0 0-14 1.5M5 16a8 8 0 0 0 14-1.5"/><path d="M19 4v4h-4M5 20v-4h4"/>',
@@ -534,7 +535,7 @@ function homeView() {
   return `<div class="cols home">
     <div class="col-main">
       <section class="hero">
-        <div class="hero-top"><small>${tr('Total balance')}</small><small class="hero-chip">${tr('Spent this month: {amt}', { amt: `<b>${money(spentMonth)}</b>` })}</small></div>
+        <div class="hero-top"><small>${tr('Total balance')}</small><button class="hero-chip" data-action="openMonth" data-y="${monthStart.getFullYear()}" data-m="${monthStart.getMonth()}">${tr('Spent this month: {amt}', { amt: `<b>${money(spentMonth)}</b>` })} ›</button></div>
         <div class="big-num" data-value="${total}">${money(total)}</div>
         <div class="hero-accs">${accs.map((a) => `<button class="acc" data-action="editAccount" data-id="${a.id}"><span>${accIcon(a)} ${esc(a.name)}</span><b class="${bal[a.id] < 0 ? 'neg' : ''}">${money(bal[a.id])}</b></button>`).join('')}</div>
         ${pp ? `<button class="hero-link" data-action="tab" data-tab="cycles">${tr('Payday {when} · regular costs until then ≈ {amt} ›', { when: describeWhen(pp.daysLeft), amt: `<b>${money(fc.total)}</b>` })}</button>` : ''}
@@ -562,13 +563,69 @@ function historyView() {
       <button class="chip ${!ui.accFilter ? 'on' : ''}" data-action="accFilter" data-id="">${tr('All')}</button>
       ${accs.map((a) => `<button class="chip ${ui.accFilter === a.id ? 'on' : ''}" data-action="accFilter" data-id="${a.id}">${accIcon(a)} ${esc(a.name)}</button>`).join('')}
     </div>
+    <div class="month-filter">
+      <button class="chip month-chip ${ui.histMonth ? 'on' : ''}" data-action="pickHistMonth" aria-haspopup="dialog">${icon('calendar')} ${ui.histMonth ? monthName(ui.histMonth.y, ui.histMonth.m) : tr('All months')} <span aria-hidden="true">▾</span></button>
+      ${ui.histMonth ? `<button class="chip" data-action="clearHistMonth" aria-label="${tr('Show all months')}">✕</button>` : ''}
+    </div>
     <div id="histList">${historyList()}</div>`;
+}
+
+// Total spent in each month ("2026-11" style keys, month counted from 0).
+function spentByMonth(txs = state.txs) {
+  const out = {};
+  for (const t of txs) {
+    if (t.type !== 'expense') continue;
+    const d = new Date(t.date);
+    const k = `${d.getFullYear()}-${d.getMonth()}`;
+    out[k] = (out[k] || 0) + t.amount;
+  }
+  return out;
+}
+
+// A sheet to jump to any month and year. Each month shows what was spent in it.
+function openMonthPicker({ current, allowAll = false, onPick }) {
+  const now = new Date();
+  const spent = spentByMonth();
+  const firstYear = state.txs.reduce((y, t) => Math.min(y, new Date(t.date).getFullYear()), now.getFullYear());
+  let year = current ? current.y : now.getFullYear();
+  const body = () => {
+    const months = Array.from({ length: 12 }, (_, m) => {
+      const future = year > now.getFullYear() || (year === now.getFullYear() && m > now.getMonth());
+      const amt = spent[`${year}-${m}`];
+      const on = current && current.y === year && current.m === m;
+      return `<button class="mp-month ${on ? 'on' : ''} ${amt ? '' : 'empty'}" data-m="${m}" ${future ? 'disabled' : ''} ${on ? 'aria-current="true"' : ''}><b>${monthName(year, m, { month: 'short' })}</b><small>${amt ? money(amt) : future ? '' : '—'}</small></button>`;
+    }).join('');
+    const yearTotal = Object.entries(spent).filter(([k]) => k.startsWith(year + '-')).reduce((a, [, v]) => a + v, 0);
+    return `
+      <div class="mp-year"><button class="mp-step" data-y="-1" aria-label="${tr('Previous year')}" ${year <= firstYear ? 'disabled' : ''}>‹</button><span><b>${year}</b><small>${yearTotal ? tr('{amt} spent', { amt: money(yearTotal) }) : tr('Nothing spent')}</small></span><button class="mp-step" data-y="1" aria-label="${tr('Next year')}" ${year >= now.getFullYear() ? 'disabled' : ''}>›</button></div>
+      <div class="mp-grid">${months}</div>
+      <div class="mp-foot">
+        <button class="sm" data-mp="now">${tr('This month')}</button>
+        ${allowAll ? `<button class="sm" data-mp="all">${tr('All months')}</button>` : ''}
+      </div>`;
+  };
+  openSheet(`<div class="sheet-head"><h2>${tr('Choose a month')}</h2><button class="x" data-action="close">✕</button></div><div class="mp">${body()}</div>`, (sheet) => {
+    const box = $('.mp', sheet);
+    box.addEventListener('click', (e) => {
+      const step = e.target.closest('.mp-step');
+      if (step && !step.disabled) { year += +step.dataset.y; box.innerHTML = body(); $(`.mp-step[data-y="${step.dataset.y}"]`, box)?.focus(); return; }
+      const mb = e.target.closest('.mp-month');
+      if (mb && !mb.disabled) { closeSheet(); onPick({ y: year, m: +mb.dataset.m }); return; }
+      const f = e.target.closest('[data-mp]');
+      if (f) { closeSheet(); onPick(f.dataset.mp === 'all' ? null : { y: now.getFullYear(), m: now.getMonth() }); }
+    });
+  });
 }
 
 function historyList() {
   const q = norm(ui.search);
   let txs = [...state.txs].sort((a, b) => b.date - a.date || b.created - a.created);
   if (ui.accFilter) txs = txs.filter((t) => t.accountId === ui.accFilter || t.toAccountId === ui.accFilter);
+  const hm = ui.histMonth;
+  if (hm) {
+    const from = new Date(hm.y, hm.m, 1).getTime(), to = new Date(hm.y, hm.m + 1, 1).getTime();
+    txs = txs.filter((t) => t.date >= from && t.date < to);
+  }
   if (q) {
     txs = txs.filter((t) => {
       const it = itemById(t.itemId);
@@ -576,6 +633,7 @@ function historyList() {
       return hay.includes(q);
     });
   }
+  if (!txs.length && hm && !q) return emptyState('wallet', tr('Nothing in {month}', { month: monthName(hm.y, hm.m) }), tr('No entries were added for this month.'), `<div class="empty-btns"><button class="sm" data-action="pickHistMonth">${tr('Choose another month')}</button></div>`);
   if (!txs.length) return q ? emptyState('search', tr('Nothing found'), tr('No entries match “{q}”. Try a shorter word.', { q: esc(ui.search) })) : emptyState('wallet', tr('No entries yet'), tr('Everything you add shows up here, newest first.'), `<div class="empty-btns"><button class="primary sm" data-action="add">${tr('Add an expense')}</button></div>`);
   const groups = [];
   for (const t of txs.slice(0, 400)) {
@@ -583,13 +641,23 @@ function historyList() {
     if (!groups.length || groups[groups.length - 1].d !== d) groups.push({ d, txs: [] });
     groups[groups.length - 1].txs.push(t);
   }
-  const sumLine = q ? (() => {
+  const sumLine = (q || hm) ? (() => {
     const spent = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
     return `<div class="note">${trn(txs.length, '{n} entry · {amt} spent in total', '{n} entries · {amt} spent in total', { amt: money(spent) })}</div>`;
   })() : '';
+  // A heading with month, year and its total each time the month changes.
+  const monthTotals = spentByMonth(txs);
+  let lastMonth = null;
   return sumLine + groups.map((g) => {
     const spent = g.txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-    return `<div class="day"><span>${dayLabel(g.d)}</span><span>${spent ? money(-spent) : ''}</span></div><div class="list">${g.txs.map(txRow).join('')}</div>`;
+    const gd = new Date(g.d);
+    const mk = `${gd.getFullYear()}-${gd.getMonth()}`;
+    let head = '';
+    if (mk !== lastMonth) {
+      lastMonth = mk;
+      head = `<button class="month-head" data-action="openMonth" data-y="${gd.getFullYear()}" data-m="${gd.getMonth()}"><b>${monthName(gd.getFullYear(), gd.getMonth())}</b><span>${monthTotals[mk] ? tr('{amt} spent', { amt: money(monthTotals[mk]) }) : ''} ›</span></button>`;
+    }
+    return `${head}<div class="day"><span>${dayLabel(g.d)}</span><span>${spent ? money(-spent) : ''}</span></div><div class="list">${g.txs.map(txRow).join('')}</div>`;
   }).join('');
 }
 
@@ -907,7 +975,7 @@ function insightsView() {
   const daysIn = isNow ? now.getDate() : new Date(m.y, m.m + 1, 0).getDate();
   const diff = prev ? ((spent - prev) / prev) * 100 : null;
   return `
-    <div class="month-nav"><button data-action="month" data-d="-1" aria-label="${tr('Previous month')}">‹</button><b>${monthName(m.y, m.m)}</b><button data-action="month" data-d="1" aria-label="${tr('Next month')}" ${isNow ? 'disabled' : ''}>›</button></div>
+    <div class="month-nav"><button data-action="month" data-d="-1" aria-label="${tr('Previous month')}">‹</button><button class="month-pick" data-action="pickMonth" aria-haspopup="dialog" title="${tr('Choose a month')}">${icon('calendar')}<b>${monthName(m.y, m.m)}</b><span aria-hidden="true">▾</span></button><button data-action="month" data-d="1" aria-label="${tr('Next month')}" ${isNow ? 'disabled' : ''}>›</button></div>
     <div class="kpis">
       <div class="stat"><small>${tr('Spent')}</small><b>${money(spent)}</b>${diff != null ? `<small class="${diff > 0 ? 'neg' : 'pos'}">${diff > 0 ? '▲' : '▼'} ${tr(isNowM ? '{pct}% vs same days last month' : '{pct}% vs last month', { pct: Math.abs(diff).toFixed(0) })}</small>` : ''}</div>
       <div class="stat"><small>${tr('Came in')}</small><b>${money(income)}</b><small>${tr('per day spent {amt}', { amt: money(spent / Math.max(1, daysIn)) })}</small></div>
@@ -1835,6 +1903,10 @@ const actions = {
   demo: addDemo,
   scan: () => { const p = $('#scanPick'); p.hidden = !p.hidden; },
   accFilter: (el) => { ui.accFilter = el.dataset.id || null; render(); },
+  pickMonth: () => openMonthPicker({ current: ui.month, onPick: (m) => { ui.month = m; render(); } }),
+  pickHistMonth: () => openMonthPicker({ current: ui.histMonth, allowAll: true, onPick: (m) => { ui.histMonth = m; render(); } }),
+  clearHistMonth: () => { ui.histMonth = null; render(); },
+  openMonth: (el) => { ui.month = { y: +el.dataset.y, m: +el.dataset.m }; if (ui.tab === 'insights') render(); else goTab('insights'); },
   month: (el) => {
     const d = +el.dataset.d;
     const m = new Date(ui.month.y, ui.month.m + d, 1);
