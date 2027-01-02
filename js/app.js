@@ -16,9 +16,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const APP_VERSION = '0.7.6';
-// The PIN is switched off for now: the app opens straight away. The PIN screens are kept,
-// so setting this back to true brings them back.
-const USE_PIN = false;
+// PIN lock. It is a setting on each device: on by default in the live app, off by default in
+// the test app (window.WALLET_TEST, set in theme.js). Without a PIN the data is still encrypted,
+// with a random key kept on the device, so the app can open by itself.
+let USE_PIN = !window.WALLET_TEST;
 const ACC_TYPES = { cash: { en: 'Cash', icon: '💵' }, card: { en: 'Card', icon: '💳' }, bank: { en: 'Bank', icon: '🏦' }, savings: { en: 'Savings', icon: '🐷' } };
 for (const v of Object.values(ACC_TYPES)) Object.defineProperty(v, 'name', { get() { return tr(v.en); } });
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'ALL', 'CHF', 'PLN', 'RON', 'HUF', 'CZK', 'SEK', 'NOK', 'DKK', 'TRY', 'RSD', 'MKD', 'BGN', 'CAD', 'AUD', 'INR', 'JPY'];
@@ -126,14 +127,14 @@ function evalAmount(raw) {
 }
 
 // In-app confirm / input dialog (native dialogs are ugly and blocked in some places).
-function ask(message, { ok = tr('OK'), danger = false, input = null } = {}) {
+function ask(message, { ok = tr('OK'), cancel = tr('Cancel'), danger = false, input = null } = {}) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'dialog-wrap';
     wrap.innerHTML = `<div class="dialog" role="${danger ? 'alertdialog' : 'dialog'}" aria-modal="true" aria-labelledby="askMsg">
       <p id="askMsg">${esc(message).replace(/\n/g, '<br>')}</p>
       ${input ? `<input id="askIn" type="password" inputmode="numeric" autocomplete="off" placeholder="${esc(input)}" aria-label="${esc(input)}">` : ''}
-      <div class="dialog-btns"><button id="askNo">${tr('Cancel')}</button><button id="askYes" class="${danger ? 'danger' : 'primary'}">${esc(ok)}</button></div>
+      <div class="dialog-btns"><button id="askNo">${esc(cancel)}</button><button id="askYes" class="${danger ? 'danger' : 'primary'}">${esc(ok)}</button></div>
     </div>`;
     document.body.appendChild(wrap);
     const before = document.activeElement;
@@ -266,7 +267,7 @@ function pinPad({ title, subtitle = '', onDone, extra = '' }) {
 async function showLock() {
   pinPad({
     title: tr('Welcome back'),
-    subtitle: USE_PIN ? tr('Enter your PIN') : tr('Enter your PIN one last time. After this, the app opens without it.'),
+    subtitle: tr('Enter your PIN'),
     extra: `<button class="link" id="forgot">${tr('Forgot PIN?')}</button>${langSwitch()}`,
     onDone: async (pin, api) => {
       // The wrong-PIN counter survives closing the app, so guessing can't be sped up by reloading.
@@ -276,7 +277,7 @@ async function showLock() {
       try {
         state = migrate(await store.unlock(pin));
         if (g.failed) store.setGuard({ failed: 0, waitUntil: 0 });
-        if (!USE_PIN) await store.removePin(state);
+        USE_PIN = true;
         startApp();
       } catch {
         g.failed++;
@@ -358,22 +359,42 @@ function showOnboarding() {
   };
 }
 
-function choosePin(done, title = tr('Choose a 6-digit PIN')) {
+// Turn the PIN on for an app that is open without one (Settings, or the live app's first start).
+async function askForPin(fromSettings = false) {
+  if (!fromSettings && !(await ask(tr('Protect your wallet with a 6-digit PIN. If you forget it, the only way back in is to erase the app and restore a backup, so keep backups.'), { ok: tr('Choose a PIN'), cancel: tr('Not now') }))) return;
+  const keep = state;
+  choosePin(async (pin) => {
+    delete keep.settings.pinOff;
+    await store.changePin(keep, pin);
+    state = keep;
+    USE_PIN = true;
+    startApp();
+    toast(tr('PIN switched on'));
+  }, undefined, () => { state = keep; startApp(); });
+}
+
+function choosePin(done, title = tr('Choose a 6-digit PIN'), onCancel = null) {
+  const cancelBtn = onCancel ? `<button class="link" id="pinCancel">${tr('Cancel')}</button>` : '';
+  const bindCancel = () => { if (onCancel && $('#pinCancel')) $('#pinCancel').onclick = onCancel; };
   pinPad({
     title,
     subtitle: tr('You will use it to open the app'),
+    extra: cancelBtn,
     onDone: (pin, api) => {
       if (/^(\d)\1{5}$/.test(pin) || '0123456789'.includes(pin) || '9876543210'.includes(pin)) return api.error(tr('Too easy to guess. Try another.'));
       pinPad({
         title: tr('Enter it again'),
         subtitle: tr('Just to be sure'),
+        extra: cancelBtn,
         onDone: (pin2, api2) => {
-          if (pin2 !== pin) { api2.error(tr("They didn't match. Start over.")); setTimeout(() => choosePin(done, title), 900); return; }
+          if (pin2 !== pin) { api2.error(tr("They didn't match. Start over.")); setTimeout(() => choosePin(done, title, onCancel), 900); return; }
           done(pin);
         },
       });
+      bindCancel();
     },
   });
+  bindCancel();
 }
 
 // ---------- App shell ----------
@@ -1789,8 +1810,9 @@ function openSettings() {
       <button class="row" data-action="import"><span class="ico">🏦</span><span class="grow"><b>${tr('Import bank statement')}</b><small>${tr('A CSV file from your bank')}</small></span></button>
       <button class="row" data-action="importKupons"><span class="ico">🧾</span><span class="grow"><b>${tr('Import kupons')}</b><small>${tr('Kupons already read, from a file')}</small></span></button>
     </div>
-    <h3>${USE_PIN ? tr('Security & backup') : tr('Backup')}</h3>
+    <h3>${tr('Security & backup')}</h3>
     <div class="list">
+      <button class="row" id="sPinOn"><span class="ico">🔒</span><span class="grow"><b>${tr('PIN lock')}</b><small>${USE_PIN ? tr('On. The app asks for your PIN when it opens.') : tr('Off. Anyone holding your unlocked phone can open the app.')}</small></span><span class="pill">${USE_PIN ? tr('On') : tr('Off')}</span></button>
       ${USE_PIN ? `<button class="row" id="sPin"><span class="ico">🔑</span><span class="grow"><b>${tr('Change PIN')}</b></span></button>` : ''}
       <button class="row" id="sBackup"><span class="ico">💾</span><span class="grow"><b>${tr('Back up now')}</b><small>${state.settings.lastBackup ? tr('Last backup {when}.', { when: dayLabel(state.settings.lastBackup).toLowerCase() }) + ' ' : ''}${USE_PIN ? tr('Encrypted, only your PIN opens it. Send it to Google Drive.') : tr('Send it to Google Drive to keep it safe.')}</small></span></button>
       <button class="row" id="sRestore"><span class="ico">📂</span><span class="grow"><b>${tr('Restore a backup')}</b><small>${tr('Replaces what is on this device')}</small></span></button>
@@ -1822,10 +1844,19 @@ function openSettings() {
     $('#sLang', root).onchange = (e) => { changeLang(e.target.value); };
     $('#sRcpt', root).onchange = (e) => { state.settings.receiptLang = e.target.value; persist(); toast(e.target.value === 'hun' ? tr('Receipts will be read in Hungarian and English') : tr('Receipts will be read in Albanian and English')); };
     $('#sInstall', root) && ($('#sInstall', root).onclick = installApp);
+    $('#sPinOn', root).onclick = async () => {
+      if (!USE_PIN) { closeSheet(); return askForPin(true); }
+      if (!(await ask(tr('Switch off the PIN? The app will open without it, and backups will not be locked.'), { ok: tr('Switch off'), danger: true }))) return;
+      state.settings.pinOff = true;
+      await store.removePin(state);
+      USE_PIN = false;
+      startApp();
+      toast(tr('PIN switched off'));
+    };
     $('#sPin', root) && ($('#sPin', root).onclick = () => {
       closeSheet();
       const keep = state;
-      choosePin(async (pin) => { await store.changePin(keep, pin); state = keep; startApp(); toast(tr('PIN changed')); }, tr('Choose a new PIN'));
+      choosePin(async (pin) => { await store.changePin(keep, pin); state = keep; startApp(); toast(tr('PIN changed')); }, tr('Choose a new PIN'), () => { state = keep; startApp(); });
     });
     $('#sBackup', root).onclick = backupNow;
     $('#sRestore', root).onclick = () => $('#restoreIn', root).click();
@@ -2010,10 +2041,18 @@ window.addEventListener('appinstalled', () => { ui.installEvt = null; if (state)
   }
   if (await store.hasVault()) {
     let opened = false;
-    if (!USE_PIN && (await store.hasAutoKey())) {
-      try { state = migrate(await store.unlockNoPin()); opened = true; startApp(); } catch {}
+    if (await store.hasAutoKey()) {
+      try {
+        state = migrate(await store.unlockNoPin());
+        opened = true;
+        USE_PIN = false;
+        startApp();
+        // The live app was opened before it had a PIN: ask for one now, unless the PIN was
+        // switched off on purpose in Settings.
+        if (!window.WALLET_TEST && !state.settings.pinOff) askForPin();
+      } catch {}
     }
-    if (!opened) showLock();
+    if (!opened) { USE_PIN = true; showLock(); }
   } else showOnboarding();
   if ('serviceWorker' in navigator && window.isSecureContext) {
     const hadController = !!navigator.serviceWorker.controller;
