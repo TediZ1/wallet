@@ -6,6 +6,7 @@ import {
 } from './brain.js';
 import { tr, trn, getLang, setLang, LANGS, formatDate } from './i18n.js';
 import { initKuponUI, scanKupons, openKupon, kuponOf, openKuponImport } from './kupon-ui.js';
+import { openKuponCamera } from './camera.js';
 import { budgetStatus, priceTrend, priceAlerts, monthlyCosts, monthSummary, parseCSV, detectColumns, statementRows } from './extras.js';
 
 const DAY = 86400000;
@@ -15,7 +16,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.7.5';
+const APP_VERSION = '0.7.6';
 // PIN lock. It is a setting on each device: on by default in the live app, off by default in
 // the test app (window.WALLET_TEST, set in theme.js). Without a PIN the data is still encrypted,
 // with a random key kept on the device, so the app can open by itself.
@@ -88,6 +89,17 @@ function count(key, n = 1) {
 initKuponUI({
   getState: () => state, persist, render: () => render(), openSheet, closeSheet, toast, money, esc, uid, cat, activeAccounts, accIcon, buzz, count, toInputDate, fromInputDate, evalAmount,
 });
+
+// Scan kupons with the app's own camera screen: take one or many in a row, then they are read.
+// "Choose pictures" on that screen picks photos you already have instead.
+function cameraKupons() {
+  openKuponCamera({
+    onDone: (files) => scanKupons(files, () => closeSheet()),
+    onPick: () => pickKupons(false),
+    onFallback: () => { toast(tr("The camera didn't open, so the phone's camera app is used.")); pickKupons(true); },
+    buzz,
+  });
+}
 
 // Pick one or many kupon photos and read them one after another.
 function pickKupons(camera = false) {
@@ -439,7 +451,7 @@ function startApp() {
   // Home-screen shortcuts: open straight into adding or scanning.
   const launch = ui.launch; ui.launch = null;
   if (launch === 'add') openEntry();
-  if (launch === 'scan') { openEntry(); setTimeout(() => { const p = $('#scanPick'); if (p) p.hidden = false; }, 300); }
+  if (launch === 'scan') setTimeout(cameraKupons, 300);
 }
 
 // Switch tabs with a soft cross-fade where the browser supports it.
@@ -1188,7 +1200,7 @@ function openEntry(tx = null, preset = {}) {
     $('#date', root).onchange = (e) => { if (e.target.value) { d.date = fromInputDate(e.target.value); renderDates(); } };
 
     // Kupon / receipt: read it and show how it splits into categories.
-    $('#scanCam', root).onclick = () => { $('#scanPick', root).hidden = true; pickKupons(true); };
+    $('#scanCam', root).onclick = () => { $('#scanPick', root).hidden = true; cameraKupons(); };
     $('#scanPic', root).onclick = () => { $('#scanPick', root).hidden = true; pickKupons(false); };
     $('#openKupon', root) && ($('#openKupon', root).onclick = () => openKupon(kuponOf(tx)));
 
@@ -1862,7 +1874,7 @@ const actions = {
   add: () => openEntry(),
   close: closeSheet,
   editTx: (el) => openEntry(state.txs.find((t) => t.id === el.dataset.id)),
-  scanKupons: () => pickKupons(false),
+  scanKupons: () => cameraKupons(),
   item: (el) => openItem(el.dataset.id),
   newCycle: openNewCycle,
   newRule: () => openRule(),
