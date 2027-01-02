@@ -323,6 +323,20 @@ button.hero-chip { color: inherit; font: inherit; font-size: 12.5px; cursor: poi
 .meter i { display: block; height: 100%; border-radius: 6px; background: color-mix(in srgb, var(--text) 78%, var(--card)); transition: width .4s; }
 .budget.close .meter i, .budget.pace .meter i { background: var(--gold); }
 .budget.over .meter i { background: var(--late); }
+.mm { display: flex; flex-direction: column; gap: 2px; }
+.mm-row { display: flex; justify-content: space-between; padding: 5px 0; font-size: 14.5px; }
+.mm-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.mm-carry { color: var(--accent); }
+.mm-carry b { color: var(--accent); }
+.mm-meter { margin: 8px 0 4px; }
+.mm-meter.over i { background: var(--late); }
+.mm-left { display: flex; justify-content: space-between; align-items: baseline; padding-top: 6px; border-top: 1px solid var(--line); }
+.mm-left b { font-size: 22px; font-family: var(--font-display); font-weight: 650; }
+.mm p { margin: 6px 0 0; }
+.mm > button.sm { align-self: flex-start; margin-top: 10px; background: var(--sunk); border-radius: 99px; padding: 8px 14px; }
+.mm-sav { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); color: var(--muted); }
+.month-end { border: 1.5px solid var(--accent); }
+.month-end.over { border-color: var(--late); }
 .budget-form label.inline small { font-size: 12px; }
 
 /* Reminders */
@@ -593,6 +607,18 @@ html[data-channel="test"] body::after {
 .cols .pay { margin-top: 0; }
 .onboard .card, .onboard .primary.big { max-width: 480px; }
 
+/* Pattern lock: 9 dots to connect with one finger. */
+.pattern { width: min(280px, 78vw); height: auto; aspect-ratio: 1; margin: 18px 0 20px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pattern .dot { fill: var(--muted); transition: r .12s, fill .12s; }
+.pattern .dot.on { fill: var(--accent); r: 12; }
+.pattern .hit { fill: transparent; }
+.pattern polyline, .pattern line { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; opacity: .55; pointer-events: none; }
+.pattern.bad .dot.on { fill: var(--late); }
+.pattern.bad polyline { stroke: var(--late); }
+.pattern.shake { animation: shake .35s; }
+.lock-pick { display: flex; flex-direction: column; gap: 8px; }
+.lock-pick button { padding: 13px 14px; border-radius: 14px; background: var(--sunk); font-weight: 650; text-align: left; }
+.lock-pick button:active { background: var(--accent-soft); }
 /* ---------- Kupon camera ---------- */
 .kcam { position: fixed; inset: 0; z-index: 200; background: #000; color: #fff; display: flex; flex-direction: column; }
 .kcam-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
