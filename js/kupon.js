@@ -11,6 +11,7 @@
 // 4. When you save, every change you made is remembered for next time.
 import { norm, suggest } from './brain.js';
 import { parseReceipt, fixNumbers } from './receipt.js';
+import { readFuel } from './fuel.js';
 
 // ---------- QR code ----------
 // e.g. https://efiskalizimi-app.tatime.gov.al/invoice-check/#/verify?iic=…&tin=L12345678A&crtd=2026-12-03T10:20:30+01:00&ord=12&bu=…&cr=…&sw=…&prc=1250.00
@@ -259,6 +260,8 @@ export function buildKupon(state, { text = '', qr = null } = {}) {
   while (total != null && items.length > 1 && sum(items) > total + 0.01 && sum(items.slice(0, -1)) >= total * 0.5) items = items.slice(0, -1);
   if (total != null && sum(items) > total + 0.01) items = [];
   k.lines = items.map((it) => ({ ...it, ...categorizeLine(state, it.name, shop.cat) }));
+  // Litres and price per litre, for a fuel kupon (used only when the shop or a line is fuel).
+  k.fuelRead = readFuel(text, total);
   if (total != null) {
     const rest = Math.round((total - sum(k.lines)) * 100) / 100;
     if (rest >= 0.01) k.lines.push({ name: k.lines.length ? 'Rest of the kupon' : k.merchant || 'Kupon', rest: true, amount: rest, cat: shop.cat || (k.lines.length ? mostCommonCat(k.lines) : 'other'), how: shop.cat ? shop.how : k.lines.length ? 'rest' : 'none' });

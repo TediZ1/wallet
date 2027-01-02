@@ -5,6 +5,8 @@ import { SQ, tr, trn, formatDate } from './i18n.js';
 import { norm } from './brain.js';
 import { CATEGORIES } from './dictionary.js';
 import { paymentHint, parseFiscalQR, buildKupon, splitByCategory, learnFromKupon, findDuplicate, kuponJudge, categorizeLine } from './kupon.js';
+import { isFuelName, isFuelStation, stationName } from './fuel.js';
+import { mountFuelBox, newFuel, cleanFuel } from './fuel-ui.js';
 
 let ctx = null;
 export function initKuponUI(c) { ctx = c; }
@@ -74,6 +76,7 @@ export function openKupon(k, { left = 0, onDone = null } = {}) {
     <p class="muted small" id="kHint"></p>
     <div id="kLines" class="kupon-lines"></div>
     <button class="chip" id="kAdd">＋ ${tr('Add a line')}</button>
+    <div id="kCar" hidden></div>
     <div id="kSplit" class="kupon-split"></div>
     <button class="primary big" id="kSave"></button>
     ${left || onDone ? `<button class="danger-link" id="kSkip">${left ? tr('Skip this kupon') : tr("Don't save")}</button>` : ''}
@@ -131,7 +134,19 @@ export function openKupon(k, { left = 0, onDone = null } = {}) {
         row.querySelector('.kl-x').onclick = () => { k.lines.splice(+row.dataset.i, 1); renderLines(); };
       });
       renderSplit();
+      renderCar();
     };
+    // A fuel kupon: show the Car box, with the litres read from the kupon.
+    let carBox = null;
+    const fuelLine = () => realLines().find((l) => isFuelName(l.name));
+    const renderCar = () => {
+      const shop = $('#kShop').value;
+      const fuelish = !!k.fuel || isFuelStation(shop) || !!fuelLine();
+      if (!fuelish || carBox) { carBox?.refresh(); return; }
+      k.fuel ||= { ...newFuel(stationName(shop)), litres: k.fuelRead?.litres ?? null };
+      carBox = mountFuelBox($('#kCar'), k.fuel, { getDate: () => k.date, getAmount: () => fuelLine()?.amount || totalNow(), skipId: null });
+    };
+    $('#kShop').addEventListener('change', () => { if (k.fuel && !k.fuel.station) k.fuel.station = stationName($('#kShop').value); renderCar(); });
     $('#kAdd').onclick = () => {
       k.lines = [...realLines(), { name: '', amount: 0, cat: k.shopCat || 'other', how: 'none' }];
       renderLines();
@@ -176,6 +191,9 @@ function saveKupon(k, { quiet = false } = {}) {
   state.txs = state.txs.filter((t) => t.receiptId !== k.id);
   const groups = splitByCategory(k.lines);
   const shop = k.merchant || tr('Kupon');
+  // The refuel goes on the entry that holds the fuel line (or the transport one).
+  const fuelLn = k.lines.find((l) => !l.rest && isFuelName(l.name));
+  const fuelG = k.fuel ? groups.find((g) => fuelLn && g.cat === fuelLn.cat) || groups.find((g) => g.cat === 'transport') || groups[0] : null;
   groups.forEach((g, i) => {
     const item = categoryItem(g.cat);
     const names = g.names.length ? ': ' + g.names.slice(0, 4).join(', ').toLowerCase() + (g.names.length > 4 ? '…' : '') : '';
@@ -189,9 +207,10 @@ function saveKupon(k, { quiet = false } = {}) {
       note: (shop + names).slice(0, 90),
       receiptId: k.id,
       created: old[i]?.created || Date.now(),
+      ...(g === fuelG ? { fuel: cleanFuel({ ...k.fuel, amount: fuelLn && fuelLn.amount < g.amount ? fuelLn.amount : null }) } : {}),
     });
   });
-  const keep = { id: k.id, ...(k.importKey ? { importKey: k.importKey } : {}), iic: k.iic, nipt: k.nipt, merchant: k.merchant, date: k.date, total: k.total, fromQR: k.fromQR, shopCat: k.shopCat, accountId: k.accountId, savedAt: Date.now(), lines: k.lines.map(({ name, amount, cat, how, rest }) => ({ name, amount, cat, how, ...(rest ? { rest } : {}) })) };
+  const keep = { id: k.id, ...(k.importKey ? { importKey: k.importKey } : {}), iic: k.iic, nipt: k.nipt, merchant: k.merchant, date: k.date, total: k.total, fromQR: k.fromQR, shopCat: k.shopCat, accountId: k.accountId, savedAt: Date.now(), ...(k.fuel ? { fuel: cleanFuel(k.fuel) } : {}), lines: k.lines.map(({ name, amount, cat, how, rest }) => ({ name, amount, cat, how, ...(rest ? { rest } : {}) })) };
   state.receipts = [...state.receipts.filter((r) => r.id !== k.id), keep];
   if (!quiet) { ctx.persist(); ctx.render(); }
   return groups.length;
