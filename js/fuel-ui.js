@@ -166,7 +166,7 @@ Object.assign(SQ, {
   '{n} litres': '{n} litra',
   'Each km costs': 'Çdo km kushton',
   'Cheapest fuel': 'Karburanti më i lirë',
-  '{price} / litre': '{price} / litre',
+  '{price} / litre': '{price} / litër',
   'One more full tank with the km and the app can tell how far you go.': 'Edhe një depozitë plot me km dhe aplikacioni të thotë sa larg shkon.',
   'Add the km on the dashboard when you refuel, and the app works out how far you go and what a km costs.': 'Shkruaj km në panel kur mbush, dhe aplikacioni llogarit sa larg shkon dhe sa kushton një km.',
   'Last refuel': 'Mbushja e fundit',
