@@ -111,18 +111,25 @@ function grayToCanvas(gray, w, h) {
 }
 
 // Returns two cleaned-up versions of the photo: a gentle one and a strong one.
-async function prepare(file) {
+// rot: how far to turn the photo clockwise (0, 90, 180, 270) so the text stands upright.
+async function prepare(file, rot = 0) {
   const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
-  const long = Math.max(img.width, img.height);
-  const short = Math.min(img.width, img.height);
+  const turned = rot === 90 || rot === 270;
+  const iw = turned ? img.height : img.width, ih = turned ? img.width : img.height;
+  const long = Math.max(iw, ih);
+  const short = Math.min(iw, ih);
   // Big photos are shrunk so reading is quick; small ones are enlarged so letters are tall enough.
-  let scale = Math.min(1, 2000 / long);
+  let scale = Math.min(1, 2400 / long);
   if (short * scale < 900) scale = Math.min(2.5, 900 / short);
-  const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+  const w = Math.round(iw * scale), h = Math.round(ih * scale);
   const c = toCanvas(w, h);
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, w, h);
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate((rot * Math.PI) / 180);
+  const dw = Math.round(img.width * scale), dh = Math.round(img.height * scale);
+  ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   img.close?.();
   const px = ctx.getImageData(0, 0, w, h).data;
   const gray = new Uint8ClampedArray(w * h);
@@ -138,8 +145,8 @@ const asWords = (s) => fold(s).replace(/(?<=[a-z])0|0(?=[a-z])/g, 'o').replace(/
 
 // Words that mark the total, in English, Albanian and Hungarian (accents removed). One misread
 // letter is allowed in "total" (OCR often reads TOTAL as TQTAL or TOTAI).
-const TOTAL_WORDS = /(total|totali|\bt[a-z]tal|\btot[a-z]l|shuma|gjithsej|per te paguar|per pagese|vlera totale|amount due|to pay|grand|balance due|tot\b|osszesen|osszeg|fizetendo|vegosszeg|fizetes|summa)/;
-const SKIP_WORDS = /(subtotal|sub total|nentotal|vat|tax|tvsh|change|kusur|kthim|mbetja|cash back|discount|zbritje|ulje|pa tvsh|afa\b|visszajar|kedvezmeny|keszpenz|tendered|rendering|cash\b|para ne dore|kartela|nipt|adoszam)/;
+const TOTAL_WORDS = /(per t.?u paguar|total|totali|\bt[a-z]tal|\btot[a-z]l|shuma|gjithsej|per te paguar|per pagese|vlera totale|amount due|to pay|grand|balance due|tot\b|osszesen|osszeg|fizetendo|vegosszeg|fizetes|summa)/;
+const SKIP_WORDS = /^(?!.*\btotali? me tvsh).*(subtotal|sub total|nentotal|vat|tax|tvsh|change|kusur|kthim|mbetja|cash back|discount|zbritje|ulje|pa tvsh|afa\b|visszajar|kedvezmeny|keszpenz|tendered|rendering|cash\b|para ne dore|kartela|nipt|adoszam)/;
 // Lines whose amount helps check the total: subtotal + tax, and paid - change.
 const PART = {
   sub: /(subtotal|sub total|nentotal|neto|net\b|pa tvsh)/,
@@ -232,6 +239,11 @@ function loadJsQR() {
     document.head.appendChild(s);
   });
 }
+// The QR code is printed upright with the text, so its top edge tells how the photo is turned.
+function uprightTurn(dx, dy) {
+  const quarter = Math.round(Math.atan2(dy, dx) / (Math.PI / 2));
+  return ((4 - quarter) % 4) * 90 % 360;
+}
 export async function readQR(file) {
   try {
     const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
@@ -239,7 +251,10 @@ export async function readQR(file) {
       if ('BarcodeDetector' in window) {
         try {
           const found = await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(img);
-          if (found[0]?.rawValue) return found[0].rawValue;
+          if (found[0]?.rawValue) {
+            const [tl, tr] = found[0].cornerPoints || [];
+            return { data: found[0].rawValue, rot: tl && tr ? uprightTurn(tr.x - tl.x, tr.y - tl.y) : 0 };
+          }
         } catch {}
       }
       const jsQR = await loadJsQR();
@@ -251,7 +266,10 @@ export async function readQR(file) {
         const ctx = c.getContext('2d', { willReadFrequently: true });
         ctx.drawImage(img, 0, 0, w, h);
         const hit = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
-        if (hit?.data) return hit.data;
+        if (hit?.data) {
+          const { topLeftCorner: tl, topRightCorner: tr } = hit.location;
+          return { data: hit.data, rot: uprightTurn(tr.x - tl.x, tr.y - tl.y) };
+        }
         if (scale === 1) break;
       }
     } finally {
@@ -262,12 +280,11 @@ export async function readQR(file) {
 }
 
 // lang: the extra receipt language besides English, e.g. 'sqi' or 'hun'.
-// good(text, qrText): optional check that a read is good enough to skip the second, slower pass.
+// good(text, qrText): optional check that a read is good enough to skip more passes; good.score compares reads.
 export async function scanReceipt(file, onProgress = () => {}, { lang = 'sqi', good = null } = {}) {
   onProgress(tr('Loading the scanner…'));
   const qrP = readQR(file);
   await loadScript(TESS_URL);
-  const pics = await prepare(file);
   let pass = tr('Reading the receipt…');
   onProgress(pass);
   const worker = await window.Tesseract.createWorker(['eng', RECEIPT_LANGS[lang] ? lang : 'sqi'], 1, {
@@ -279,19 +296,37 @@ export async function scanReceipt(file, onProgress = () => {}, { lang = 'sqi', g
     },
   });
   try {
-    const first = await worker.recognize(pics.gentle);
     const qr = await qrP;
-    const a = parseReceipt(first.data.text || '');
-    if (good ? good(a.text, qr) : a.sure) return { ...a, qr };
-    // Faded or crumpled: try again with a stronger clean-up and keep the better read.
-    pass = tr('Looking closer…');
-    const second = await worker.recognize(pics.strong());
-    const b = parseReceipt(second.data.text || '');
-    let best;
-    if (good) best = good.score(b.text, qr) > good.score(a.text, qr) ? b : a;
-    else best = b.sure || (b.total != null && a.total == null) || (b.total != null && second.data.confidence > first.data.confidence) ? b : a;
-    const other = best === a ? b : a;
-    return { ...best, merchant: best.merchant || other.merchant, date: best.date || other.date, qr, otherText: other.text };
+    const qrText = qr?.data || null;
+    const score = (t) => (good ? good.score(t, qrText) : parseReceipt(t).sure ? 1000 : parseReceipt(t).total != null ? 10 : 0);
+    const done = (t) => (good ? good(t, qrText) : parseReceipt(t).sure);
+    const reads = [];
+    const read = async (rot, strong = false) => {
+      const pics = await prepare(file, rot);
+      const out = await worker.recognize(strong ? pics.strong() : pics.gentle);
+      const text = out.data.text || '';
+      reads.push({ text, rot, score: score(text) });
+      return text;
+    };
+    // Photos of kupons are often taken sideways. The QR code says which way is up;
+    // without one, the other turns are tried when the first read makes no sense.
+    const first = qr ? qr.rot : 0;
+    if (!done(await read(first)) && !qr) {
+      for (const rot of [90, 270]) {
+        pass = tr('Looking closer…');
+        if (done(await read(rot))) break;
+      }
+    }
+    let best = reads.reduce((a, b) => (b.score > a.score ? b : a));
+    if (!done(best.text)) {
+      // Faded or crumpled: try again with a stronger clean-up and keep the better read.
+      pass = tr('Looking closer…');
+      await read(best.rot, true);
+      best = reads.reduce((a, b) => (b.score > a.score ? b : a));
+    }
+    const p = parseReceipt(best.text);
+    const others = reads.filter((r) => r !== best).map((r) => parseReceipt(r.text));
+    return { ...p, merchant: p.merchant || others.find((o) => o.merchant)?.merchant || '', date: p.date || others.find((o) => o.date)?.date || null, qr: qrText };
   } finally {
     worker.terminate();
   }
