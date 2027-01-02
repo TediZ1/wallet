@@ -1,9 +1,9 @@
 // Screens for bills: the Bills card on Home, the Bills sheet, adding or changing a bill, and Paid.
 // The sums are in bills.js. Paying a bill saves a normal expense, so it shows in Recent, History
 // and Insights like anything else, and can be changed or deleted there.
-import { SQ, tr, formatDate } from './i18n.js';
+import { SQ, tr, trn, formatDate } from './i18n.js';
 import { norm, suggest, usualAccount, describeWhen } from './brain.js';
-import { bills, monthBills, unpaidBills, billKey } from './bills.js';
+import { bills, monthBills, unpaidBills, billKey, leftFromLastMonth } from './bills.js';
 import { shownName } from './dictionary.js';
 
 let ctx = null;
@@ -19,6 +19,8 @@ const billIcon = (b) => ctx.cat(ctx.itemById(b.itemId)?.cat || 'bills').icon;
 const billName = (b) => shownName(b.name) || b.name;
 
 function statusPill(r) {
+  if (r.fromLast) return `<span class="pill late">${tr('not paid in {month}', { month: ctx.monthWord(r.y, r.m) })}</span>`;
+  if (r.paidOutside) return `<span class="pill paid">✓ ${tr('paid before')}</span>`;
   if (r.status === 'paid') return `<span class="pill paid">✓ ${tr('paid {date}', { date: shortDate(r.tx.date) })}</span>`;
   if (r.status === 'skipped') return `<span class="pill">${tr('not this month')}</span>`;
   if (r.status === 'late') return `<span class="pill late">${tr('due {when}', { when: describeWhen(r.daysLeft) })}</span>`;
@@ -33,7 +35,7 @@ function billRow(r, { sheet = false } = {}) {
   const amt = r.amount;
   return `<div class="row bill-row ${r.status}">
     <button class="bill-main" data-action="editBill" data-id="${b.id}"><span class="ico tone-bills">${billIcon(b)}</span><span class="grow"><b>${esc(billName(b))}</b><small>${tr('day {n} of the month', { n: b.day })}</small></span><span class="bill-amt">${!amt ? `<small>${tr('amount varies')}</small>` : r.guess ? `<b>≈ ${ctx.money(amt)}</b><small>${tr('like last time')}</small>` : `<b>${ctx.money(amt)}</b>`}</span></button>
-    ${open ? `<div class="bill-btns">${statusPill(r)}${sheet ? `<button class="sm" data-action="skipBill" data-id="${b.id}">${tr('Not this month')}</button>` : ''}<button class="primary sm" data-action="payBill" data-id="${b.id}">${tr('Paid')}</button></div>` : `<div class="bill-btns">${statusPill(r)}${sheet && r.status === 'skipped' ? `<button class="sm" data-action="unskipBill" data-id="${b.id}">${tr('Undo')}</button>` : ''}</div>`}
+    ${open ? `<div class="bill-btns">${statusPill(r)}${sheet ? `<button class="sm" data-action="skipBill" data-id="${b.id}" data-key="${billKey(r.y, r.m)}">${r.fromLast ? tr('Not needed') : tr('Not this month')}</button>` : ''}<button class="primary sm" data-action="payBill" data-id="${b.id}" data-key="${billKey(r.y, r.m)}">${tr('Paid')}</button></div>` : `<div class="bill-btns">${statusPill(r)}${sheet && r.status === 'skipped' ? `<button class="sm" data-action="unskipBill" data-id="${b.id}" data-key="${billKey(r.y, r.m)}">${tr('Undo')}</button>` : ''}</div>`}
   </div>`;
 }
 
@@ -42,12 +44,13 @@ export function billsCard() {
   const s = st();
   const { y, m } = thisMonth();
   const rows = monthBills(s, y, m);
-  if (!rows.length) {
+  const last = leftFromLastMonth(s, y, m);
+  if (!rows.length && !last.length) {
     if (bills(s).length || s.settings.billsHint === 'no' || s.txs.filter((t) => !t.demo).length < 3) return '';
     return `<div class="card nudge bills-hint"><span class="grow"><b>💡 ${tr('Add your bills')}</b><small>${tr('Rent, phone, internet: enter them once with the day they are due. The app then shows what is free to spend after them.')}</small></span><div class="remind-btns"><button class="primary sm" data-action="newBill">${tr('Add a bill')}</button><button class="sm" data-action="billsHintOff">${tr('Not now')}</button></div></div>`;
   }
   const done = rows.filter((r) => r.status === 'paid' || r.status === 'skipped').length;
-  const due = rows.filter((r) => ['late', 'today', 'soon'].includes(r.status));
+  const due = [...last, ...rows.filter((r) => ['late', 'today', 'soon'].includes(r.status))];
   const next = rows.find((r) => r.status === 'later');
   let body;
   if (due.length) body = `<div class="list">${due.map((r) => billRow(r)).join('')}</div>`;
@@ -63,9 +66,12 @@ function payAccount(b) {
   return usualAccount(st(), b.itemId) || accs[0]?.id || ctx.activeAccounts()[0]?.id;
 }
 
-function savePaid(b, amount, accountId) {
+// key is the month the bill was for, when it is a bill left from last month and paid now.
+function savePaid(b, amount, accountId, key = null) {
   const s = st();
+  const { y, m } = thisMonth();
   const tx = { id: ctx.uid(), type: 'expense', amount: Math.round(amount * 100) / 100, itemId: b.itemId, accountId, toAccountId: null, date: Date.now(), note: '', created: Date.now(), billId: b.id };
+  if (key && key !== billKey(y, m)) tx.billMonth = key;
   s.txs.push(tx);
   ctx.count('billsPaid');
   ctx.buzz(12);
@@ -76,18 +82,18 @@ function savePaid(b, amount, accountId) {
 
 // One tap: the bill's usual amount is saved as spent today. Undo takes it back; the amount can be
 // changed later by opening the entry. A bill without a set amount asks for it first.
-export function payBill(id) {
+export function payBill(id, key = null) {
   const s = st();
   const b = bills(s).find((x) => x.id === id);
   if (!b) return;
   const accountId = payAccount(b);
-  if (!b.amount || !accountId) return openPay(b);
-  const tx = savePaid(b, b.amount, accountId);
+  if (!b.amount || !accountId) return openPay(b, key);
+  const tx = savePaid(b, b.amount, accountId, key);
   if (ctx.isSheetOpen()) openBills();
   ctx.toast(tr('{what} paid · {amt}', { what: `<b>${esc(billName(b))}</b>`, amt: ctx.money(tx.amount) }), { label: tr('Undo'), run: () => { s.txs = s.txs.filter((t) => t.id !== tx.id); ctx.persist(); ctx.render(); if (ctx.isSheetOpen()) openBills(); } });
 }
 
-function openPay(b) {
+function openPay(b, key = null) {
   const accs = ctx.activeAccounts();
   const acc = payAccount(b);
   ctx.openSheet(`
@@ -103,22 +109,24 @@ function openPay(b) {
     root.querySelector('#paySave').onclick = () => {
       const amt = ctx.evalAmount(inp.value);
       if (!(amt > 0)) return ctx.toast(tr('How much was it? Add an amount.'));
-      savePaid(b, amt, root.querySelector('#payAcc').value);
+      savePaid(b, amt, root.querySelector('#payAcc').value, key);
       openBills();
       ctx.toast(tr('{what} paid · {amt}', { what: `<b>${esc(billName(b))}</b>`, amt: ctx.money(amt) }));
     };
   });
 }
 
-function skipBill(id, on) {
+function skipBill(id, on, key) {
   const b = bills(st()).find((x) => x.id === id);
   if (!b) return;
   const { y, m } = thisMonth();
+  key ||= billKey(y, m);
   b.skip ||= {};
-  if (on) b.skip[billKey(y, m)] = true; else delete b.skip[billKey(y, m)];
+  if (on) b.skip[key] = true; else delete b.skip[key];
   ctx.persist();
   ctx.render();
-  openBills();
+  if (ctx.isSheetOpen()) openBills();
+  if (on) ctx.toast(tr('{what} is not counted this month', { what: `<b>${esc(billName(b))}</b>` }), { label: tr('Undo'), run: () => skipBill(id, false, key) });
 }
 
 // ---------- The Bills sheet ----------
@@ -130,18 +138,22 @@ export function openBills() {
   const rows = monthBills(s, y, m);
   const u = unpaidBills(s, y, m);
   const mm = ctx.monthLeft();
+  const last = leftFromLastMonth(s, y, m);
+  const noAmt = u.rows.filter((r) => r.noAmount).length;
   const paidSum = rows.filter((r) => r.status === 'paid').reduce((a, r) => a + r.tx.amount, 0);
-  const summary = rows.length ? `<div class="card mm bills-sum">
+  const summary = rows.length || last.length ? `<div class="card mm bills-sum">
       ${mm.show ? `<div class="mm-row"><span>${tr('Left for {month}', { month: ctx.monthWord(y, m) })}</span><b>${ctx.money(mm.left)}</b></div>` : ''}
       <div class="mm-row"><span>${tr('Bills still to pay')}</span><b>${ctx.money(-u.total)}</b></div>
       ${mm.show ? `<div class="mm-left"><span>${tr('Free to spend')}</span><b class="${mm.left - u.total < 0 ? 'neg' : ''}">${ctx.money(mm.left - u.total)}</b></div>` : ''}
       <p class="muted small">${paidSum ? tr('Already paid this month: {amt}. Paid bills are in your spending, so they are not taken off twice.', { amt: ctx.money(paidSum) }) : tr('When you tap Paid, the bill is saved as money spent today.')}</p>
+      ${noAmt ? `<p class="muted small">⚠️ ${trn(noAmt, '{n} bill has no amount yet, so it is not counted. Tap it to add an amount, or it is counted after you pay it once.', '{n} bills have no amount yet, so they are not counted. Tap one to add an amount, or it is counted after you pay it once.')}</p>` : ''}
       ${!mm.show ? `<p class="muted small">${tr('Log what came in, like your salary (tap ＋, then Got), to see what is free to spend.')}</p>` : ''}
     </div>` : '';
   const list = rows.map((r) => billRow(r, { sheet: true })).join('');
   ctx.openSheet(`
     <div class="sheet-head"><h2>💡 ${tr('Bills')} · ${esc(ctx.monthWord(y, m))}</h2><button class="x" data-action="close">✕</button></div>
     ${summary}
+    ${last.length ? `<h3>${tr('Not paid in {month}', { month: ctx.monthWord(last[0].y, last[0].m) })}</h3><div class="list bills-list">${last.map((r) => billRow(r, { sheet: true })).join('')}</div><h3>${esc(cap(ctx.monthWord(y, m)))}</h3>` : ''}
     ${rows.length ? `<div class="list bills-list">${list}</div>` : `<div class="note">${tr('Enter each bill once, with the day it is due each month. When you pay it, tap Paid.')}</div>`}
     <button class="quick" data-action="newBill"><span>➕</span> ${tr('Add a bill')} <i>${tr('e.g. rent, phone, internet')}</i></button>
     ${rows.length ? `<p class="muted small">${tr('A bill counts as paid when you tap Paid, or when you add an entry for it yourself in the same month.')}</p>` : ''}
@@ -150,18 +162,27 @@ export function openBills() {
 
 // ---------- Add or change a bill ----------
 // The item the bill is filed under: one you already use, a built-in one (rent, internet, …), or a new one under Bills.
+// Only bill-like items (Bills, Home, Subscriptions) are reused, so "ujë" becomes its own bill
+// item, not "Water" the bottles you buy: buying water then never pays the water bill.
+const BILL_CATS = ['bills', 'home', 'subs'];
 function itemFor(name) {
   const s = st();
   const n = norm(name);
-  let it = s.items.find((i) => norm(i.name) === n || norm(shownName(i.name)) === n || (i.aliases || []).map(norm).includes(n));
+  let it = s.items.find((i) => BILL_CATS.includes(i.cat) && (norm(i.name) === n || norm(shownName(i.name)) === n || (i.aliases || []).map(norm).includes(n)));
   if (!it) {
     const sug = suggest(s, name, { type: 'expense', limit: 1 })[0];
-    if (sug && sug.score >= 80 && sug.cat !== 'income') {
+    if (sug && sug.score >= 80 && BILL_CATS.includes(sug.cat)) {
       it = sug.id ? s.items.find((i) => i.id === sug.id) : s.items.find((i) => norm(i.name) === norm(sug.name));
       if (!it) { it = { id: ctx.uid(), name: sug.name, cat: sug.cat, aliases: [...(sug.aliases || [])] }; s.items.push(it); }
     }
   }
-  if (!it) { it = { id: ctx.uid(), name: cap(name.trim()), cat: 'bills', aliases: [] }; s.items.push(it); }
+  if (!it) {
+    // A name an everyday item already has ("Ujë") gets "bill" after it, so the two stay apart.
+    let nm = cap(name.trim());
+    if (s.items.some((i) => norm(i.name) === norm(nm)) || suggest(s, nm, { type: 'expense', limit: 1 })[0]?.score >= 80) nm = tr('{what} bill', { what: nm });
+    it = s.items.find((i) => norm(i.name) === norm(nm)) || { id: ctx.uid(), name: nm, cat: 'bills', aliases: [] };
+    if (!s.items.includes(it)) s.items.push(it);
+  }
   return it;
 }
 
@@ -200,11 +221,24 @@ export function openBill(id = null) {
       const item = changedName ? itemFor(name) : ctx.itemById(b.itemId) || itemFor(name);
       const data = { name: changedName ? item.name : b.name, itemId: item.id, amount: amount || null, day, accountId: $('#bAcc').value };
       s.bills ||= [];
+      let nb = null;
       if (b) Object.assign(b, data);
-      else s.bills.push({ id: ctx.uid(), ...data, created: Date.now(), skip: {} });
+      else { nb = { id: ctx.uid(), ...data, created: Date.now(), skip: {} }; s.bills.push(nb); }
       ctx.persist();
       ctx.render();
       openBills();
+      // A new bill whose day has passed this month and isn't paid in the app: most people add
+      // bills they already paid, so ask before counting it as late.
+      if (nb && day < new Date().getDate()) {
+        const { y, m } = thisMonth();
+        const r = monthBills(s, y, m).find((x) => x.bill.id === nb.id);
+        if (r && r.status === 'late') {
+          ctx.ask(tr('Did you already pay {what} this month?', { what: billName(nb) }), { ok: tr('Yes, already paid'), cancel: tr('No, still to pay') }).then((yes) => {
+            if (yes) { nb.skip[billKey(y, m)] = 'paid'; ctx.persist(); ctx.render(); openBills(); }
+          });
+          return;
+        }
+      }
       ctx.toast(b ? tr('Bill saved') : tr('{what} added. On day {n} it shows on Home, ready for Paid.', { what: `<b>${esc(billName(data))}</b>`, n: day }));
     };
     $('#bDel') && ($('#bDel').onclick = async () => {
@@ -222,9 +256,9 @@ export const billActions = {
   bills: () => openBills(),
   newBill: () => openBill(null),
   editBill: (el) => openBill(el.dataset.id),
-  payBill: (el) => payBill(el.dataset.id),
-  skipBill: (el) => skipBill(el.dataset.id, true),
-  unskipBill: (el) => skipBill(el.dataset.id, false),
+  payBill: (el) => payBill(el.dataset.id, el.dataset.key),
+  skipBill: (el) => skipBill(el.dataset.id, true, el.dataset.key),
+  unskipBill: (el) => skipBill(el.dataset.id, false, el.dataset.key),
   billsHintOff: () => { st().settings.billsHint = 'no'; ctx.persist(); ctx.render(); },
 };
 
@@ -273,6 +307,18 @@ Object.assign(SQ, {
   '{what} added. On day {n} it shows on Home, ready for Paid.': '{what} u shtua. Në ditën {n} shfaqet te Kreu, gati për Paguar.',
   'Delete the bill {what}? Payments you already saved stay.': 'Ta fshij faturën {what}? Pagesat që ke ruajtur mbeten.',
   'Bill deleted': 'Fatura u fshi',
+  'Remember {amt} of bills still to pay in {month}.': 'Mos harro {amt} fatura për t\'u paguar në {month}.',
+  'not paid in {month}': 'pa paguar në {month}',
+  'Not paid in {month}': 'Pa paguar në {month}',
+  'paid before': 'paguar më parë',
+  'Not needed': 'Nuk duhet',
+  '{what} is not counted this month': '{what} nuk llogaritet këtë muaj',
+  '{n} bill has no amount yet, so it is not counted. Tap it to add an amount, or it is counted after you pay it once.': '{n} faturë nuk ka ende shumë, ndaj nuk llogaritet. Shtype për t\'i vënë shumën, ose llogaritet pasi ta paguash një herë.',
+  '{n} bills have no amount yet, so they are not counted. Tap one to add an amount, or it is counted after you pay it once.': '{n} fatura nuk kanë ende shumë, ndaj nuk llogariten. Shtyp njërën për t\'i vënë shumën, ose llogaritet pasi ta paguash një herë.',
+  '{what} bill': '{what} (faturë)',
+  'Did you already pay {what} this month?': 'E ke paguar tashmë {what} këtë muaj?',
+  'Yes, already paid': 'Po, e kam paguar',
+  'No, still to pay': 'Jo, duhet ta paguaj',
   '{n} bill, each with its due day': '{n} faturë, me ditën e pagesës',
   '{n} bills, each with its due day': '{n} fatura, secila me ditën e pagesës',
   'Rent, phone, internet, with the day they are due': 'Qira, telefon, internet, me ditën kur paguhen',
