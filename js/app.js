@@ -15,7 +15,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const APP_VERSION = '0.7.5';
+const APP_VERSION = '0.7.6';
 // The PIN is switched off for now: the app opens straight away. The PIN screens are kept,
 // so setting this back to true brings them back.
 const USE_PIN = false;
