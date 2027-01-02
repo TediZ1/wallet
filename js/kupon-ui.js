@@ -7,12 +7,17 @@ import { CATEGORIES } from './dictionary.js';
 import { paymentHint, parseFiscalQR, buildKupon, splitByCategory, learnFromKupon, findDuplicate, kuponJudge, categorizeLine } from './kupon.js';
 import { isFuelName, isFuelStation, stationName } from './fuel.js';
 import { mountFuelBox, newFuel, cleanFuel } from './fuel-ui.js';
+import { readQty, parseQtyText, qtyText, unitPrice } from './amounts.js';
 
 let ctx = null;
 export function initKuponUI(c) { ctx = c; }
 
 const st = () => ctx.getState();
 const round = (n) => Math.round(n * 100) / 100;
+// A line's size: what the kupon said, or read from the name for kupons saved before sizes existed.
+const lineQty = (l) => (l.qty === undefined ? readQty(l.name) : l.qty);
+const UNIT = { kg: 'kg', l: 'litre', pc: 'piece' };
+const perText = (l) => { const q = lineQty(l); const p = unitPrice(l.amount, q); return p ? `${ctx.money(p)} / ${tr(UNIT[q.unit])} · ` : ''; };
 const HOW = { learned: 'you taught me', word: 'from the name', yours: 'like your items', shop: 'from the shop', rest: 'rest', none: 'not sure' };
 
 // ---------- Scanning ----------
@@ -120,14 +125,17 @@ export function openKupon(k, { left = 0, onDone = null } = {}) {
           <input class="kl-amt" inputmode="decimal" value="${l.amount ?? ''}" aria-label="${tr('Amount')}" ${l.rest ? 'readonly' : ''}>
           <select class="kl-cat" aria-label="${tr('Category')}">${catOptions(l.cat)}</select>
           ${l.rest ? '<span></span>' : `<button class="kl-x" aria-label="${tr('Remove line')}">✕</button>`}
-          <small class="kl-how">${l.changed ? tr('changed by you') : tr(HOW[l.how] || '')}</small>
+          ${l.rest ? '' : `<input class="kl-qty" value="${ctx.esc(qtyText(lineQty(l)))}" placeholder="${tr('size')}" aria-label="${tr('Size or weight, e.g. 1 kg, 500 g, 2 l, 6 pcs')}" autocomplete="off">`}
+          <small class="kl-how">${perText(l)}${l.changed ? tr('changed by you') : tr(HOW[l.how] || '')}</small>
         </div>`).join('');
       root.querySelectorAll('.kupon-line').forEach((row) => {
         const l = k.lines[+row.dataset.i];
         row.querySelector('.kl-cat').onchange = (e) => { l.cat = e.target.value; l.changed = true; if (l.rest) k.shopCat = l.cat; row.querySelector('.kl-how').textContent = tr('changed by you'); renderSplit(); };
         if (l.rest) return;
+        row.querySelector('.kl-qty').onchange = (e) => { l.qty = parseQtyText(e.target.value); l.qtyTyped = true; renderLines(); };
         row.querySelector('.kl-name').onchange = (e) => {
           l.name = e.target.value.trim();
+          if (!l.qtyTyped) l.qty = readQty(l.name);
           if (!l.changed) { Object.assign(l, categorizeLine(st(), l.name, k.shopCat)); renderLines(); }
         };
         row.querySelector('.kl-amt').onchange = (e) => { const v = ctx.evalAmount(e.target.value); l.amount = Number.isFinite(v) && v > 0 ? round(v) : 0; renderLines(); };
@@ -210,7 +218,7 @@ function saveKupon(k, { quiet = false } = {}) {
       ...(g === fuelG ? { fuel: cleanFuel({ ...k.fuel, amount: fuelLn && fuelLn.amount < g.amount ? fuelLn.amount : null }) } : {}),
     });
   });
-  const keep = { id: k.id, ...(k.importKey ? { importKey: k.importKey } : {}), iic: k.iic, nipt: k.nipt, merchant: k.merchant, date: k.date, total: k.total, fromQR: k.fromQR, shopCat: k.shopCat, accountId: k.accountId, savedAt: Date.now(), ...(k.fuel ? { fuel: cleanFuel(k.fuel) } : {}), lines: k.lines.map(({ name, amount, cat, how, rest }) => ({ name, amount, cat, how, ...(rest ? { rest } : {}) })) };
+  const keep = { id: k.id, ...(k.importKey ? { importKey: k.importKey } : {}), iic: k.iic, nipt: k.nipt, merchant: k.merchant, date: k.date, total: k.total, fromQR: k.fromQR, shopCat: k.shopCat, accountId: k.accountId, savedAt: Date.now(), ...(k.fuel ? { fuel: cleanFuel(k.fuel) } : {}), lines: k.lines.map(({ name, amount, cat, how, rest, qty }) => ({ name, amount, cat, how, ...(rest ? { rest } : { qty: qty === undefined ? readQty(name) : qty }) })) };
   state.receipts = [...state.receipts.filter((r) => r.id !== k.id), keep];
   if (!quiet) { ctx.persist(); ctx.render(); }
   return groups.length;
@@ -245,7 +253,7 @@ export function parseKuponFile(text) {
     total: Number(x.total) || 0,
     pay: x.pay === 'card' || x.pay === 'cash' ? x.pay : null,
     ask: !!x.ask,
-    lines: (x.lines || []).map((l) => ({ name: String(l.name || ''), amount: Math.round(Number(l.amount) * 100) / 100 || 0, cat: CATEGORIES[l.cat] ? l.cat : 'other', how: 'learned' })).filter((l) => l.amount > 0),
+    lines: (x.lines || []).map((l) => ({ name: String(l.name || ''), amount: Math.round(Number(l.amount) * 100) / 100 || 0, cat: CATEGORIES[l.cat] ? l.cat : 'other', how: 'learned', qty: readQty(String(l.name || '')) })).filter((l) => l.amount > 0),
   })).filter((k) => k.key && k.date && k.lines.length);
 }
 
