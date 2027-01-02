@@ -125,6 +125,7 @@ main { padding: 6px max(18px, env(safe-area-inset-right)) calc(112px + env(safe-
 .hero-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .hero-chip { background: var(--hero-tile); border-radius: 99px; padding: 4px 10px; font-size: 12.5px; }
 .hero-chip b { color: var(--hero-ink); }
+button.hero-chip { color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
 .hero .big-num, .review-hero .big-num { font-size: 42px; font-weight: 700; letter-spacing: -.035em; margin: 6px 0 14px; line-height: 1.05; }
 .hero.small .big-num { margin-bottom: 6px; }
 .hero .unit { font-size: 16px; font-weight: 500; opacity: .75; font-family: var(--font-body); letter-spacing: 0; }
@@ -273,6 +274,32 @@ main { padding: 6px max(18px, env(safe-area-inset-right)) calc(112px + env(safe-
 .month-nav b { font-family: var(--font-display); font-size: 17px; }
 .month-nav button { width: 42px; height: 42px; font-size: 22px; border-radius: 12px; }
 .month-nav button:disabled { opacity: .25; }
+.month-nav .month-pick { width: auto; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 15px; padding: 0 10px; color: inherit; }
+.month-nav .month-pick .i { width: 18px; height: 18px; color: var(--accent); }
+.month-nav .month-pick span { color: var(--muted); font-size: 12px; }
+.month-filter { display: flex; gap: 8px; margin: 10px 0 2px; }
+.month-chip .i { width: 17px; height: 17px; }
+.month-head { display: flex; width: 100%; justify-content: space-between; align-items: baseline; gap: 10px; margin: 24px 0 0; padding: 10px 4px 6px; border-bottom: 1px solid var(--line); color: inherit; text-align: left; }
+.month-head b { font-family: var(--font-display); font-size: 18px; }
+.month-head span { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
+#histList > .note + .month-head, #histList > .month-head:first-child { margin-top: 8px; }
+.mp-year { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 14px; }
+.mp-year span { display: flex; flex-direction: column; align-items: center; }
+.mp-year b { font-family: var(--font-display); font-size: 24px; }
+.mp-year small { color: var(--muted); font-size: 13px; }
+.mp-step { width: 44px; height: 44px; font-size: 22px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: inherit; }
+.mp-step:disabled { opacity: .25; }
+.mp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.mp-month { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 4px; border-radius: var(--r-sm); border: 1.5px solid var(--line); background: var(--card); color: inherit; min-height: 64px; }
+.mp-month b { font-size: 16px; }
+.mp-month small { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mp-month.empty b { color: var(--muted); font-weight: 500; }
+.mp-month.on { border-color: var(--accent); background: var(--accent-soft); }
+.mp-month.on small { color: inherit; }
+.mp-month:disabled { opacity: .3; }
+.mp-month:not(:disabled):active { transform: scale(.97); }
+.mp-foot { display: flex; gap: 8px; justify-content: center; margin: 16px 0 6px; }
+.mp-foot button { border: 1px solid var(--line); background: var(--card); color: inherit; }
 .bar { position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 9px 0 16px; font-size: 15px; isolation: isolate; }
 .bar em { font-style: normal; font-size: 12px; font-weight: 600; margin-left: 4px; }
 .bar i { position: absolute; left: 0; bottom: 5px; height: 6px; border-radius: 4px; background: color-mix(in srgb, var(--text) 78%, var(--card)); }
@@ -578,3 +605,30 @@ html[data-channel="test"] body::after {
 .lock-pick { display: flex; flex-direction: column; gap: 8px; }
 .lock-pick button { padding: 13px 14px; border-radius: 14px; background: var(--sunk); font-weight: 650; text-align: left; }
 .lock-pick button:active { background: var(--accent-soft); }
+/* ---------- Kupon camera ---------- */
+.kcam { position: fixed; inset: 0; z-index: 200; background: #000; color: #fff; display: flex; flex-direction: column; }
+.kcam-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.kcam-frame { position: absolute; left: 9%; right: 9%; top: 15%; bottom: 24%; border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); pointer-events: none; transition: box-shadow .2s; }
+.kcam-frame i { position: absolute; width: 34px; height: 34px; border: 4px solid #fff; transition: border-color .2s; }
+.kcam-frame i:nth-child(1) { top: -2px; left: -2px; border-right: 0; border-bottom: 0; border-top-left-radius: 18px; }
+.kcam-frame i:nth-child(2) { top: -2px; right: -2px; border-left: 0; border-bottom: 0; border-top-right-radius: 18px; }
+.kcam-frame i:nth-child(3) { bottom: -2px; left: -2px; border-right: 0; border-top: 0; border-bottom-left-radius: 18px; }
+.kcam-frame i:nth-child(4) { bottom: -2px; right: -2px; border-left: 0; border-top: 0; border-bottom-right-radius: 18px; }
+.kcam.qr-ok .kcam-frame i { border-color: #5fd38d; }
+.kcam-top { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: calc(env(safe-area-inset-top) + 12px) 14px 0; }
+.kcam-hint { flex: 1; margin: 0; text-align: center; font-weight: 600; font-size: 15px; line-height: 1.35; padding: 10px 12px; border-radius: 14px; background: rgba(0,0,0,.45); }
+.kcam.qr-ok .kcam-hint { background: rgba(30,120,70,.8); }
+.kcam-round { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; font-size: 18px; cursor: pointer; }
+.kcam-round.on { background: #ffd54a; color: #1b1917; }
+.kcam-bottom { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 18px 16px calc(env(safe-area-inset-bottom) + 22px); }
+.kcam-side { justify-self: center; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 76px; padding: 8px 10px; border: 0; border-radius: 14px; background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.kcam-side span, .kcam-count { font-size: 20px; line-height: 1; }
+.kcam-done:not(:disabled) { background: var(--accent); }
+.kcam-done:disabled { opacity: .5; }
+.kcam-shutter { width: 78px; height: 78px; border-radius: 50%; border: 5px solid #fff; background: transparent; padding: 5px; cursor: pointer; }
+.kcam-shutter span { display: block; width: 100%; height: 100%; border-radius: 50%; background: #fff; transition: transform .1s; }
+.kcam-shutter:active span { transform: scale(.9); }
+.kcam-shutter:disabled { opacity: .5; }
+.kcam-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .18s; }
+.kcam.snap .kcam-flash { opacity: .7; transition: none; }
+@media (prefers-reduced-motion: reduce) { .kcam.snap .kcam-flash { opacity: 0; } }

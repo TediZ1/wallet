@@ -9,7 +9,7 @@ const DB_NAME = APP_PATH === '/' || APP_PATH === '/wallet/' ? 'wallet-brain' : '
 const OLD = (k) => /^wallet-(v\d|scanner-v)/.test(k);
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/theme.js', 'js/store.js', 'js/brain.js', 'js/dictionary.js', 'js/receipt.js', 'js/extras.js', 'js/i18n.js', 'js/kupon.js', 'js/kupon-ui.js',
+  'js/app.js', 'js/theme.js', 'js/store.js', 'js/brain.js', 'js/dictionary.js', 'js/receipt.js', 'js/extras.js', 'js/i18n.js', 'js/kupon.js', 'js/kupon-ui.js', 'js/camera.js',
   'fonts/bricolage-grotesque-latin-wght-normal.woff2', 'fonts/bricolage-grotesque-latin-ext-wght-normal.woff2',
   'fonts/figtree-latin-400-normal.woff2', 'fonts/figtree-latin-500-normal.woff2', 'fonts/figtree-latin-600-normal.woff2', 'fonts/figtree-latin-700-normal.woff2',
   'fonts/figtree-latin-ext-400-normal.woff2', 'fonts/figtree-latin-ext-500-normal.woff2', 'fonts/figtree-latin-ext-600-normal.woff2', 'fonts/figtree-latin-ext-700-normal.woff2',
