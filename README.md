@@ -27,6 +27,7 @@ learns how often you buy things (cat sand every ~3 weeks, barber every ~5 weeks)
 - `js/store.js` – encrypted storage in IndexedDB
 - `js/receipt.js` – on-device receipt reading
 - `js/extras.js` – budgets, prices, month in review, bank CSV import
+- `js/bills.js`, `js/bills-ui.js` – bills with a due day, one-tap Paid, and "free to spend" (what is left this month minus bills still to pay)
 - `js/theme.js` – applies the chosen light/dark look before the page draws
 - `js/app.js` – the UI
 - `sw.js`, `manifest.webmanifest` – offline + install
