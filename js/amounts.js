@@ -88,8 +88,10 @@ export function purchases(state) {
   const out = [];
   for (const r of state.receipts || []) {
     for (const l of r.lines || []) {
-      // Kupons saved before sizes existed: read the size from the name.
-      const qty = l.qty === undefined ? readQty(l.name) : l.qty;
+      // Kupons saved before sizes existed don't know how many were bought ("2 x 120"), so a size read
+      // from the name could be wrong. Only imported kupons (their names say "x2") are read; scanned ones
+      // count once you open the kupon and save it, after checking the size box.
+      const qty = l.qty === undefined ? (r.importKey ? readQty(l.name) : null) : l.qty;
       if (l.rest || !qty || !(l.amount > 0) || isFuelName(l.name)) continue;
       out.push({ name: l.name, shop: r.merchant || '', date: r.date || r.savedAt || 0, amount: l.amount, qty, receiptId: r.id });
     }
@@ -97,7 +99,8 @@ export function purchases(state) {
   const items = new Map((state.items || []).map((i) => [i.id, i]));
   for (const t of state.txs || []) {
     if (t.type !== 'expense' || !t.qty || t.receiptId || t.fuel) continue;
-    out.push({ name: items.get(t.itemId)?.name || '', shop: t.shop || '', date: t.date, amount: t.amount, qty: t.qty, txId: t.id });
+    // A typed entry's shop is what you wrote in the note ("Conad").
+    out.push({ name: items.get(t.itemId)?.name || '', shop: (t.shop || t.note || '').trim().slice(0, 30), date: t.date, amount: t.amount, qty: t.qty, txId: t.id });
   }
   return out.map((p) => ({ ...p, per: unitPrice(p.amount, p.qty), key: productKey(p.name, p.qty.unit) })).filter((p) => p.per && p.key);
 }

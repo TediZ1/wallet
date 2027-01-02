@@ -14,8 +14,10 @@ export function initKuponUI(c) { ctx = c; }
 
 const st = () => ctx.getState();
 const round = (n) => Math.round(n * 100) / 100;
-// A line's size: what the kupon said, or read from the name for kupons saved before sizes existed.
-const lineQty = (l) => (l.qty === undefined ? readQty(l.name) : l.qty);
+// A line's size. Kupons saved before sizes existed have none (undefined): the size read from the
+// name is only offered as a hint, because how many were bought ("2 x 120") wasn't kept.
+const lineQty = (l) => l.qty || null;
+const qtyHint = (l) => (l.qty === undefined && qtyText(readQty(l.name))) || tr('size');
 const UNIT = { kg: 'kg', l: 'litre', pc: 'piece' };
 const perText = (l) => { const q = lineQty(l); const p = unitPrice(l.amount, q); return p ? `${ctx.money(p)} / ${tr(UNIT[q.unit])} · ` : ''; };
 const HOW = { learned: 'you taught me', word: 'from the name', yours: 'like your items', shop: 'from the shop', rest: 'rest', none: 'not sure' };
@@ -58,6 +60,8 @@ export async function scanKupons(files, done = () => {}) {
 export function openKupon(k, { left = 0, onDone = null } = {}) {
   const state = st();
   k = JSON.parse(JSON.stringify(k));
+  // Imported kupons have counts in their names ("x2"), so their sizes can be read straight away.
+  if (k.importKey) k.lines.forEach((l) => { if (!l.rest && l.qty === undefined) l.qty = readQty(l.name); });
   k.lines.forEach((l) => { if (l.rest && SQ[l.name]) l.name = tr(l.name); });
   const saved = (state.receipts || []).some((r) => r.id === k.id);
   const dup = findDuplicate(state, k);
@@ -125,7 +129,7 @@ export function openKupon(k, { left = 0, onDone = null } = {}) {
           <input class="kl-amt" inputmode="decimal" value="${l.amount ?? ''}" aria-label="${tr('Amount')}" ${l.rest ? 'readonly' : ''}>
           <select class="kl-cat" aria-label="${tr('Category')}">${catOptions(l.cat)}</select>
           ${l.rest ? '<span></span>' : `<button class="kl-x" aria-label="${tr('Remove line')}">✕</button>`}
-          ${l.rest ? '' : `<input class="kl-qty" value="${ctx.esc(qtyText(lineQty(l)))}" placeholder="${tr('size')}" aria-label="${tr('Size or weight, e.g. 1 kg, 500 g, 2 l, 6 pcs')}" autocomplete="off">`}
+          ${l.rest ? '' : `<input class="kl-qty" value="${ctx.esc(qtyText(lineQty(l)))}" placeholder="${ctx.esc(qtyHint(l))}" aria-label="${tr('Size or weight, e.g. 1 kg, 500 g, 2 l, 6 pcs')}" autocomplete="off">`}
           <small class="kl-how">${perText(l)}${l.changed ? tr('changed by you') : tr(HOW[l.how] || '')}</small>
         </div>`).join('');
       root.querySelectorAll('.kupon-line').forEach((row) => {
@@ -218,7 +222,7 @@ function saveKupon(k, { quiet = false } = {}) {
       ...(g === fuelG ? { fuel: cleanFuel({ ...k.fuel, amount: fuelLn && fuelLn.amount < g.amount ? fuelLn.amount : null }) } : {}),
     });
   });
-  const keep = { id: k.id, ...(k.importKey ? { importKey: k.importKey } : {}), iic: k.iic, nipt: k.nipt, merchant: k.merchant, date: k.date, total: k.total, fromQR: k.fromQR, shopCat: k.shopCat, accountId: k.accountId, savedAt: Date.now(), ...(k.fuel ? { fuel: cleanFuel(k.fuel) } : {}), lines: k.lines.map(({ name, amount, cat, how, rest, qty }) => ({ name, amount, cat, how, ...(rest ? { rest } : { qty: qty === undefined ? readQty(name) : qty }) })) };
+  const keep = { id: k.id, ...(k.importKey ? { importKey: k.importKey } : {}), iic: k.iic, nipt: k.nipt, merchant: k.merchant, date: k.date, total: k.total, fromQR: k.fromQR, shopCat: k.shopCat, accountId: k.accountId, savedAt: Date.now(), ...(k.fuel ? { fuel: cleanFuel(k.fuel) } : {}), lines: k.lines.map(({ name, amount, cat, how, rest, qty }) => ({ name, amount, cat, how, ...(rest ? { rest } : qty === undefined ? {} : { qty }) })) };
   state.receipts = [...state.receipts.filter((r) => r.id !== k.id), keep];
   if (!quiet) { ctx.persist(); ctx.render(); }
   return groups.length;

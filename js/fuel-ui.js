@@ -58,7 +58,7 @@ export function mountFuelBox(el, f, { getDate = () => Date.now(), getAmount = ()
       parts.push(prev ? tr('Last time: {km} km on {date}', { km: km(prev.odo), date: shortDate(prev.date) }) : tr('Type the total km on the dashboard. From the next refuel on, the app works out the km in between.'));
     }
     const amt = getAmount();
-    if (f.litres && amt > 0) parts.push(tr('{price} a litre', { price: ctx.money(amt / f.litres) }));
+    if (f.litres && amt > 0) parts.push(tr('{price} per litre', { price: ctx.money(amt / f.litres) }));
     $('#fHint').textContent = parts.join(' · ');
   };
   const renderFull = () => el.querySelectorAll('[data-full]').forEach((b) => b.classList.toggle('on', (b.dataset.full === '1') === (f.full !== false)));
@@ -156,7 +156,7 @@ Object.assign(SQ, {
   '{km} km since the last refuel': '{km} km nga mbushja e fundit',
   'Last time: {km} km on {date}': 'Herën e kaluar: {km} km më {date}',
   'Type the total km on the dashboard. From the next refuel on, the app works out the km in between.': 'Shkruaj km totale në panel. Nga mbushja tjetër, aplikacioni llogarit km mes tyre.',
-  '{price} a litre': '{price} litri',
+  '{price} per litre': '{price} për litër',
   'Next refuel': 'Mbushja tjetër',
   'about now': 'rreth tani',
   'in about {n} day': 'pas rreth {n} dite',
